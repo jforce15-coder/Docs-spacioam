@@ -47,6 +47,9 @@
 .sa-sub{font-family:var(--sans);font-size:13px;letter-spacing:.04em;line-height:1.7;color:var(--fg-muted);margin:10px 0 0;max-width:620px;text-wrap:pretty}
 .sa-shell-app{min-height:calc(100dvh - 126px)}
 .sa-shell-app .panel{top:126px;height:calc(100dvh - 126px)}
+/* Teléfono y tablet (≤860px): el formulario va arriba y la vista previa abajo; el formulario crece con la
+   página (sin caja con scroll propio, que atrapaba el dedo y escondía los campos). */
+@media(max-width:860px){.sa-shell-app .panel{top:auto;height:auto;overflow:visible}}
 
 /* ── Filtros ─────────────────────────────────────────── */
 .sa-filter-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:20px;padding:14px 16px;background:var(--beige-soft);border-radius:16px}
@@ -100,10 +103,10 @@
 .sa-card{background:var(--alabaster);border:1px solid var(--ink-08);border-radius:18px;box-shadow:var(--shadow-sm)}
 .sa-kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:22px}
 @media(min-width:860px){.sa-kpis{grid-template-columns:repeat(4,1fr)}}
-.sa-kpi{background:var(--alabaster);border:1px solid var(--ink-08);border-radius:16px;padding:18px 20px}
+.sa-kpi{background:var(--alabaster);border:1px solid var(--ink-08);border-radius:16px;padding:18px 20px;display:flex;flex-direction:column}
 .sa-sync-pend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between;background:var(--peach-12);border:1px solid var(--peach);border-radius:14px;padding:14px 18px;margin:0 0 18px;font-family:var(--sans);font-size:13px;line-height:1.6;letter-spacing:.02em;color:var(--ink)}
 .sa-kpi-lbl{font-family:var(--sans);font-size:9.5px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--fg-muted)}
-.sa-kpi-val{font-family:var(--sans);font-size:30px;font-weight:600;letter-spacing:-.02em;color:var(--ink);margin-top:10px;font-variant-numeric:tabular-nums}
+.sa-kpi-val{font-family:var(--sans);font-size:30px;font-weight:600;letter-spacing:-.02em;color:var(--ink);margin-top:auto;padding-top:10px;font-variant-numeric:tabular-nums}
 
 /* ── Modal / drawer ──────────────────────────────────── */
 .sa-overlay{position:fixed;inset:0;z-index:90;background:rgba(62,63,63,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:28px;animation:sa-fade .18s var(--ease)}

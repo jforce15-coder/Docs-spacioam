@@ -1289,7 +1289,7 @@ function Generator({ onSent, base }) {
         <div className="footnote">
           La opción principal envía el contrato por correo para revisión y firma
           electrónica; el PDF y el .docx quedan disponibles para uso interno.
-          El contrato se previsualiza a la derecha. Puedes editar cualquier
+          El contrato se previsualiza a la derecha (abajo en el teléfono). Puedes editar cualquier
           texto directamente sobre el documento antes de generarlo. Las áreas
           con tinte ámbar son editables. El PDF se descarga con la fecha del día.
         </div>
