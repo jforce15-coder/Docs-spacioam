@@ -387,7 +387,7 @@ function SendModal({ open, tipo, data, custom, edits, sugerido, onClose, onSent 
       </div>
       <label className="sa-field">
         <span>Nombre completo</span>
-        <input value={f.nombre} placeholder="GABRIEL ASTURIAS MOREIRA" autoFocus={n === 1}
+        <input value={f.nombre} placeholder="NOMBRES Y APELLIDOS" autoFocus={n === 1}
           onChange={(e) => set({ ...f, nombre: e.target.value.toUpperCase() })} />
       </label>
       <label className="sa-field">
@@ -568,7 +568,7 @@ function DataRequestModal({ open, tipo, sugerido, onClose, onSent }) {
             <>
               <label className="sa-field">
                 <span>Nombre</span>
-                <input value={nombre} placeholder="MARCEL REICHE" autoFocus onChange={(e) => setNombre(e.target.value.toUpperCase())} />
+                <input value={nombre} placeholder="NOMBRES Y APELLIDOS" autoFocus onChange={(e) => setNombre(e.target.value.toUpperCase())} />
               </label>
               <label className="sa-field">
                 <span>Proyecto en Grow (ahí se guardan sus datos)</span>
