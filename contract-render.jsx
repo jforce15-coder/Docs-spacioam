@@ -10,6 +10,7 @@ function ContractDoc({ tipo, data, custom, edits, onEdit, onReset, setCustom }) 
     <>
       {tipo === "limpieza" && <ContratoLimpieza data={data} edits={e} onEdit={onEdit} onReset={onReset} />}
       {tipo === "mantenimiento" && <ContratoMantenimiento data={data} edits={e} onEdit={onEdit} onReset={onReset} />}
+      {tipo === "arquitectura" && <ContratoArquitectura data={data} edits={e} onEdit={onEdit} onReset={onReset} />}
       {tipo === "cohosting_individual" && <ContratoCohostingIndividual data={data} edits={e} onEdit={onEdit} onReset={onReset} />}
       {tipo === "cohosting_individual_lt" && <ContratoCohostingIndividualLT data={data} edits={e} onEdit={onEdit} onReset={onReset} />}
       {tipo === "cohosting_juridica" && <ContratoCohostingJuridica data={data} edits={e} onEdit={onEdit} onReset={onReset} />}

@@ -30,6 +30,7 @@
   var TIPO_LABEL = {
     limpieza: "Contrato de limpieza",
     mantenimiento: "Contrato de mantenimiento",
+    arquitectura: "Contrato de servicios profesionales de arquitectura",
     personalizado: "Contrato personalizado",
     cohosting_individual: "Contrato de co-hosting · individual",
     cohosting_individual_lt: "Contrato de co-hosting · individual, largo plazo",

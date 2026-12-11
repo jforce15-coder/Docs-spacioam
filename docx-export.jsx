@@ -685,7 +685,10 @@ async function generateDocxBlob(tipo, data, custom, edits) {
     fetchAsArrayBuffer("assets/letterhead-cont.jpeg"),
   ]);
 
-  const BUILDER = (window.EMPLEADO_BUILDERS || {})[tipo] || (window.CARTA_BUILDERS || {})[tipo] || null;
+  /* Las plantillas por bloques (empleados, cartas, arquitectura) salen del mismo builder que la vista
+     previa, con las cláusulas editadas: el .docx dice lo mismo que la hoja. */
+  const BUILDER = (window.EMPLEADO_BUILDERS || {})[tipo] || (window.CARTA_BUILDERS || {})[tipo]
+    || (tipo === "arquitectura" ? window.buildArquitectura : null) || null;
   const isEmp = !!BUILDER;
   const isCohostingDoc = tipo === "cohosting_individual" || tipo === "cohosting_juridica" || tipo === "cohosting_juridica_lt";
 
