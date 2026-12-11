@@ -250,6 +250,7 @@ function DPIDrop({ onFile, fileUrl, onRemove }) {
 const TIPO_OPCIONES = [
   { value: "limpieza", label: "Limpieza", sub: "Servicios" },
   { value: "mantenimiento", label: "Mantenimiento", sub: "Servicios" },
+  { value: "arquitectura", label: "Arquitectura", sub: "Servicios" },
   { value: "cohosting_individual", label: "Co-hosting individual", sub: "Co-hosting" },
   { value: "cohosting_juridica", label: "Co-hosting jurídica", sub: "Co-hosting" },
   { value: "emp_promocion", label: "Carta de promoción", sub: "Empleados" },
@@ -293,6 +294,87 @@ function SectionsEditor({ edits }) {
   );
 }
 
+/* ─── Arquitectura: proyecto, fases y alcance ───────────
+   Las fases son una lista: nombre, qué incluye, monto (IVA incluido)
+   y si ya está pagada. El total se suma solo en el contrato. */
+function ArqDetalles({ data, set }) {
+  const fases = window.arqFases ? window.arqFases(data) : (data.arqFases || []);
+  const total = window.arqTotal ? window.arqTotal(data) : null;
+  const setFase = (i, k, v) => set("arqFases", fases.map((f, j) => (j === i ? { ...f, [k]: v } : f)));
+  const quitar = (i) => set("arqFases", fases.filter((f, j) => j !== i));
+  const agregar = () => set("arqFases", fases.concat([{ nombre: "", incluye: "", monto: "", estado: "por_pagar" }]));
+  return (
+    <>
+      <div className="field">
+        <label>Ciudad donde se firma</label>
+        <input value={data.arqCiudad} placeholder="Guatemala" onChange={(e) => set("arqCiudad", e.target.value)} />
+      </div>
+      <div className="field">
+        <label>Nombre del proyecto</label>
+        <input value={data.arqProyecto} placeholder="Nombre del proyecto" onChange={(e) => set("arqProyecto", e.target.value)} />
+      </div>
+      <div className="field">
+        <label>Ubicación</label>
+        <input value={data.arqUbicacion} placeholder="Municipio, departamento" onChange={(e) => set("arqUbicacion", e.target.value)} />
+      </div>
+      <div className="field">
+        <label>Qué comprende el proyecto</label>
+        <input value={data.arqDescripcion} placeholder="cabañas, área social y área de eventos" onChange={(e) => set("arqDescripcion", e.target.value)} />
+      </div>
+      <div className="field">
+        <label>Referencia de la cotización del arquitecto</label>
+        <input value={data.arqCotizacion} placeholder="No. 000 del 1 de enero de 2027" onChange={(e) => set("arqCotizacion", e.target.value)} />
+      </div>
+
+      <div className="arq-fases">
+        <div className="arq-fases-h">Fases</div>
+        {fases.map((f, i) => (
+          <div className="arq-fase" key={i}>
+            <div className="arq-fase-top">
+              <span className="arq-fase-n">Fase {i + 1}</span>
+              {fases.length > 1 && (
+                <button type="button" className="arq-fase-x" onClick={() => quitar(i)} aria-label={"Quitar fase " + (i + 1)}>Quitar</button>
+              )}
+            </div>
+            <div className="field">
+              <label>Nombre</label>
+              <input value={f.nombre || ""} placeholder="Anteproyecto" onChange={(e) => setFase(i, "nombre", e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Qué incluye</label>
+              <textarea rows={2} value={f.incluye || ""} placeholder="Plantas, fachadas, secciones y volumetría"
+                onChange={(e) => setFase(i, "incluye", e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Monto (Q, IVA incl.)</label>
+              <input value={f.monto || ""} inputMode="decimal" placeholder="15,000.00" onChange={(e) => setFase(i, "monto", e.target.value)} />
+            </div>
+            <div className="field">
+              <label>Estado</label>
+              <PanelSeg size="sm" value={f.estado === "pagada" ? "pagada" : "por_pagar"} onChange={(v) => setFase(i, "estado", v)}
+                options={[{ value: "por_pagar", label: "Por pagar" }, { value: "pagada", label: "Pagada" }]} />
+            </div>
+          </div>
+        ))}
+        <button type="button" className="add-clause" style={{ marginTop: 10 }} onClick={agregar}>+ Agregar fase</button>
+        <div className="arq-total">
+          Total {total == null ? "— (falta algún monto)" : "Q" + total.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · IVA incluido
+        </div>
+      </div>
+
+      <div className="field">
+        <label>Rondas de cambios incluidas por fase</label>
+        <input value={data.arqRondas} inputMode="numeric" placeholder="3" onChange={(e) => set("arqRondas", e.target.value.replace(/[^0-9]/g, ""))} />
+      </div>
+      <div className="field">
+        <label>Fuera del alcance (se cotiza aparte)</label>
+        <textarea rows={4} value={data.arqFueraAlcance} onChange={(e) => set("arqFueraAlcance", e.target.value)} />
+        <div className="footnote">Se lee como una lista corrida en la cláusula segunda. Sepáralo con punto y coma.</div>
+      </div>
+    </>
+  );
+}
+
 function Generator({ onSent, base }) {
   const [tipo, setTipo] = useState("limpieza");
   /* Punto de partida: desde cero o sobre un documento existente.
@@ -330,6 +412,7 @@ function Generator({ onSent, base }) {
       ...COHOSTING_DEFAULTS,
       ...EMPLEADO_DEFAULTS,
       ...(window.CARTA_DEFAULTS || {}),
+      ...(window.ARQ_DEFAULTS || {}),
       empFechaInicio: todayISO(),
       empFechaEfectiva: todayISO(),
       prestadorNombre: "",
@@ -347,8 +430,11 @@ function Generator({ onSent, base }) {
   const isServicios = tipo === "limpieza" || tipo === "mantenimiento" || tipo === "personalizado";
   const isEmpleado = tipo.startsWith("emp_");
   const isCarta = tipo === "carta";
+  const isArq = tipo === "arquitectura";
 
-  const canGenerate = isCarta
+  const canGenerate = isArq
+    ? !!(data.arqNombre && (data.arqDPI || data.arqNIT))
+    : isCarta
     ? !!(String(data.cartaTitulo || "").trim() && String(data.cartaCuerpo || "").trim() && String(data.cartaFirmaNombre || "").trim())
     : isEmpleado
     ? !!data.empNombre
@@ -407,6 +493,7 @@ function Generator({ onSent, base }) {
     try { restored = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch (e) {}
     return {
       ...SPACIO_DEFAULTS, ...COHOSTING_DEFAULTS, ...EMPLEADO_DEFAULTS, ...(window.CARTA_DEFAULTS || {}),
+      ...(window.ARQ_DEFAULTS || {}),
       empFechaInicio: todayISO(), empFechaEfectiva: todayISO(),
       prestadorNombre: "", prestadorDPI: "",
       pagoMonto: t === "limpieza" ? "75.00" : "100.00",
@@ -486,8 +573,8 @@ function Generator({ onSent, base }) {
         };
       }
       setOcrStatus("");
-      const nameField = isEmpleado ? "empNombre" : isCohosting ? (isJuridica ? "repNombre" : "duenoNombre") : "prestadorNombre";
-      const dpiField  = isEmpleado ? "empDPI" : isCohosting ? (isJuridica ? "repDPI" : "duenoDPI") : "prestadorDPI";
+      const nameField = isArq ? "arqNombre" : isEmpleado ? "empNombre" : isCohosting ? (isJuridica ? "repNombre" : "duenoNombre") : "prestadorNombre";
+      const dpiField  = isArq ? "arqDPI" : isEmpleado ? "empDPI" : isCohosting ? (isJuridica ? "repDPI" : "duenoDPI") : "prestadorDPI";
       setData((d) => ({
         ...d,
         [nameField]: extracted.nombre_completo || d[nameField],
@@ -642,6 +729,7 @@ function Generator({ onSent, base }) {
     if (isCarta) return `${(data.cartaTitulo || "Carta").trim()}.${ext}`;
     const tipoLabel = tipo === "limpieza" ? "Limpieza"
       : tipo === "mantenimiento" ? "Mantenimiento"
+      : tipo === "arquitectura" ? "Arquitectura"
       : tipo === "cohosting_individual" ? "Co-hosting Individual"
       : tipo === "cohosting_individual_lt" ? "Co-hosting Individual LP"
       : tipo === "cohosting_juridica" ? "Co-hosting Jurídica"
@@ -653,7 +741,9 @@ function Generator({ onSent, base }) {
       : tipo === "emp_bono_estrella" ? "Bono Estrella"
       : tipo === "emp_adelanto" ? "Adelanto de Pago"
       : "Personalizado";
-    const sourceName = isEmpleado
+    const sourceName = isArq
+      ? data.arqNombre
+      : isEmpleado
       ? data.empNombre
       : isCohosting
       ? (isJuridica ? (data.entidadNombre || data.repNombre) : data.duenoNombre)
@@ -838,6 +928,46 @@ function Generator({ onSent, base }) {
         </div>
         )}
 
+        {/* ─── Datos del arquitecto (arquitectura) ─── */}
+        {isArq && (
+        <div className="section">
+          <div className="section-label"><span className="num">03</span> Datos del arquitecto</div>
+          <div className="field">
+            <label>Nombre completo</label>
+            <input value={data.arqNombre} placeholder="NOMBRE DEL ARQUITECTO"
+              onChange={(e) => set("arqNombre", e.target.value.toUpperCase())} />
+          </div>
+          <div className="field-row">
+            <div className="field">
+              <label>DPI / CUI</label>
+              <input value={data.arqDPI} placeholder="0000 00000 0101" onChange={(e) => set("arqDPI", e.target.value)} />
+            </div>
+            <div className="field">
+              <label>NIT</label>
+              <input value={data.arqNIT} placeholder="opcional" onChange={(e) => set("arqNIT", e.target.value)} />
+            </div>
+          </div>
+          <div className="field">
+            <label>Número de colegiado</label>
+            <input value={data.arqColegiado} placeholder="0000" onChange={(e) => set("arqColegiado", e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Dirección</label>
+            <input value={data.arqDireccion} placeholder="Zona 10, Ciudad de Guatemala" onChange={(e) => set("arqDireccion", e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Correo</label>
+            <input value={data.arqCorreo} type="email" autoCapitalize="none" placeholder="arquitecto@correo.com"
+              onChange={(e) => set("arqCorreo", e.target.value.trim())} />
+          </div>
+          <div className="field">
+            <label>Nombre comercial o firma (opcional)</label>
+            <input value={data.arqFirma} placeholder="Estudio de arquitectura" onChange={(e) => set("arqFirma", e.target.value)} />
+            <div className="footnote">Si lo dejas vacío no aparece. Firma el arquitecto como persona individual.</div>
+          </div>
+        </div>
+        )}
+
         {/* ─── Dueño persona individual ─── */}
         {isIndividual && (
         <div className="section">
@@ -1012,7 +1142,7 @@ function Generator({ onSent, base }) {
         {/* ─── Contract details ─── */}
         {!isCarta && <div className="section">
           <div className="section-label">
-            <span className="num">{(isServicios || isEmpleado) ? "04" : isJuridica ? "06" : "05"}</span> Detalles del contrato
+            <span className="num">{(isServicios || isEmpleado || isArq) ? "04" : isJuridica ? "06" : "05"}</span> Detalles del contrato
           </div>
           {isServicios ? (
             <div className="field-row">
@@ -1052,6 +1182,7 @@ function Generator({ onSent, base }) {
               />
             </div>
           )}
+          {isArq && <ArqDetalles data={data} set={set} />}
           {isCohosting && !tipo.endsWith("_lt") && (
             <div className="field">
               <label>Presupuesto mensual de insumos (Q)</label>
@@ -1163,7 +1294,7 @@ function Generator({ onSent, base }) {
         {/* ─── Spacio AM (rarely changes) ─── */}
         {!isCarta && <details className="section" style={{ marginTop: 22 }}>
           <summary>
-            <span className="num">{(isServicios || isEmpleado) ? "05" : isJuridica ? "07" : "06"}</span> Datos de Spacio AM
+            <span className="num">{(isServicios || isEmpleado || isArq) ? "05" : isJuridica ? "07" : "06"}</span> Datos de Spacio AM
           </summary>
           <div className="field">
             <label>Nombre del representante</label>
@@ -1195,7 +1326,7 @@ function Generator({ onSent, base }) {
               onChange={(e) => set("contratanteDPI", e.target.value)}
             />
           </div>
-          {(isCohosting || isEmpleado || isServicios) && (
+          {(isCohosting || isEmpleado || isServicios || isArq) && (
             <>
               <div className="field">
                 <label>Fecha del acta notarial</label>
@@ -1319,7 +1450,7 @@ function Generator({ onSent, base }) {
         data={data}
         custom={custom}
         edits={editsForTipo}
-        sugerido={isEmpleado ? data.empNombre : isCohosting ? (isJuridica ? data.repNombre : data.duenoNombre) : data.prestadorNombre}
+        sugerido={isArq ? data.arqNombre : isEmpleado ? data.empNombre : isCohosting ? (isJuridica ? data.repNombre : data.duenoNombre) : data.prestadorNombre}
         onClose={() => setSendOpen(false)}
         onSent={(doc, res) => { setSendOpen(false); if (onSent) onSent(doc, res); else setToast(res && res.programado ? (res.ok ? "Envío programado para el " + res.etiqueta + "." : "No se pudo programar el envío. Ábrelo en Documentos y usa Enviar ahora.") : res && res.ok === false ? "El correo NO salió para " + (res.fallidos || []).join(", ") + ". Ábrelo en Documentos y usa Reenviar." : "Correo de firma enviado a " + ((res && res.enviados) || []).join(", ")); }}
       />
@@ -1333,7 +1464,7 @@ function Generator({ onSent, base }) {
       <DataRequestModal
         open={datosOpen}
         tipo={tipo}
-        sugerido={isEmpleado ? data.empNombre : isCohosting ? (isJuridica ? data.repNombre : data.duenoNombre) : data.prestadorNombre}
+        sugerido={isArq ? data.arqNombre : isEmpleado ? data.empNombre : isCohosting ? (isJuridica ? data.repNombre : data.duenoNombre) : data.prestadorNombre}
         onClose={() => setDatosOpen(false)}
         onSent={(correo) => { setDatosOpen(false); setToast("Solicitud de datos enviada a " + correo + "."); }}
       />

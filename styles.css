@@ -509,6 +509,23 @@ input, textarea, select { font-family: inherit; font-size: inherit; color: inher
   color: var(--ink);
 }
 
+/* Arquitectura: lista de fases en el panel */
+.arq-fases { margin: 8px 0 18px; }
+.arq-fases-h {
+  font-family: var(--sans); font-weight: 500; font-size: 9px;
+  letter-spacing: var(--tr-eyebrow); text-transform: uppercase; color: var(--earth);
+  margin-bottom: 8px;
+}
+.arq-fase { border: 1px solid var(--warm-grey); padding: 12px 14px 4px; margin-bottom: 10px; }
+.arq-fase-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.arq-fase-n { font-family: var(--serif); font-size: 17px; color: var(--ink); }
+.arq-fase-x {
+  background: transparent; border: none; padding: 4px 0; cursor: pointer;
+  font-family: var(--sans); font-size: 10px; letter-spacing: var(--tr-eyebrow); text-transform: uppercase; color: var(--earth);
+}
+.arq-fase-x:hover { color: var(--ink); }
+.arq-total { margin-top: 12px; font-family: var(--sans); font-size: 12px; letter-spacing: var(--tr-wide); color: var(--ink); }
+
 .clause p { margin: 0 0 6px 0; outline: none; }
 .clause ul, .clause ol {
   margin: 6px 0 10px 0;
