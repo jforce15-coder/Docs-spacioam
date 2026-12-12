@@ -231,7 +231,7 @@ function DPIDrop({ onFile, fileUrl, onRemove }) {
     >
       <div className="drop-icon">⌶</div>
       <div className="drop-title">Subir foto del DPI</div>
-      <div className="drop-hint">Arrastra una imagen aquí, o haz clic.<br/>Se extraerán nombre y número automáticamente.</div>
+      <div className="drop-hint"><span className="drop-pc">Arrastra una imagen aquí, o haz clic.</span><span className="drop-tactil">Toca para tomar o elegir la foto.</span><br/>Se llenan solos el nombre y el número.</div>
       <input
         ref={inputRef}
         type="file"
@@ -443,6 +443,17 @@ function Generator({ onSent, base }) {
     : isJuridica
     ? !!(data.repNombre && data.repDPI && data.entidadNombre)
     : !!(data.duenoNombre && data.duenoDPI);
+  /* Si «Enviar para firma» queda gris, se dice qué falta (antes el botón solo se apagaba sin explicar). */
+  const _req = isCarta
+    ? [["cartaTitulo", "título de la carta"], ["cartaCuerpo", "cuerpo"], ["cartaFirmaNombre", "nombre de quien firma"]]
+    : isEmpleado
+    ? [["empNombre", "nombre completo"]]
+    : isServicios
+    ? [["prestadorNombre", "nombre completo"], ["prestadorDPI", "número de DPI"]]
+    : isJuridica
+    ? [["repNombre", "nombre del representante"], ["repDPI", "DPI del representante"], ["entidadNombre", "nombre de la entidad"]]
+    : [["duenoNombre", "nombre completo"], ["duenoDPI", "número de DPI"]];
+  const paraEnviar = _req.filter(([k]) => !String(data[k] || "").trim()).map(([, l]) => l);
 
   /* Ningún campo del contrato queda vacío sin avisar: se leen los datos que
      la hoja muestra en color (⟦…⟧ → .blk-ph) y se avisan junto al botón. */
@@ -913,7 +924,7 @@ function Generator({ onSent, base }) {
             <label>Nombre completo</label>
             <input
               value={data.prestadorNombre}
-              placeholder="JOSELYN ANDREA SIAN VÁSQUEZ"
+              placeholder="NOMBRES Y APELLIDOS"
               onChange={(e) => set("prestadorNombre", e.target.value.toUpperCase())}
             />
           </div>
@@ -921,7 +932,7 @@ function Generator({ onSent, base }) {
             <label>Número de DPI / CUI</label>
             <input
               value={data.prestadorDPI}
-              placeholder="3445 93347 0101"
+              placeholder="0000 00000 0000"
               onChange={(e) => set("prestadorDPI", e.target.value)}
             />
           </div>
@@ -1011,7 +1022,7 @@ function Generator({ onSent, base }) {
           </div>
           <div className="field">
             <label>Número de DPI / CUI</label>
-            <input value={data.duenoDPI} placeholder="1603 66798 0101"
+            <input value={data.duenoDPI} placeholder="0000 00000 0000"
               onChange={(e) => set("duenoDPI", e.target.value)} />
           </div>
         </div>
@@ -1056,7 +1067,7 @@ function Generator({ onSent, base }) {
           </div>
           <div className="field">
             <label>Número de DPI / CUI</label>
-            <input value={data.repDPI} placeholder="1603 66798 0101"
+            <input value={data.repDPI} placeholder="0000 00000 0000"
               onChange={(e) => set("repDPI", e.target.value)} />
           </div>
         </div>
@@ -1064,7 +1075,7 @@ function Generator({ onSent, base }) {
           <div className="section-label"><span className="num">04</span> Sociedad o entidad</div>
           <div className="field">
             <label>Nombre de la entidad</label>
-            <input value={data.entidadNombre} placeholder="IDEA CENTRAL, SOCIEDAD ANÓNIMA"
+            <input value={data.entidadNombre} placeholder="NOMBRE DE LA EMPRESA, SOCIEDAD ANÓNIMA"
               onChange={(e) => set("entidadNombre", e.target.value.toUpperCase())} />
           </div>
         </div>
@@ -1077,12 +1088,12 @@ function Generator({ onSent, base }) {
           <div className="section-label"><span className="num">03</span> Datos del empleado</div>
           <div className="field">
             <label>Nombre completo</label>
-            <input value={data.empNombre} placeholder="GABRIEL ASTURIAS MOREIRA"
+            <input value={data.empNombre} placeholder="NOMBRES Y APELLIDOS"
               onChange={(e) => set("empNombre", e.target.value.toUpperCase())} />
           </div>
           <div className="field">
             <label>Número de DPI / CUI</label>
-            <input value={data.empDPI} placeholder="3057 90773 0301"
+            <input value={data.empDPI} placeholder="0000 00000 0000"
               onChange={(e) => set("empDPI", e.target.value)} />
           </div>
           {(tipo === "emp_contratacion" || tipo === "emp_goce") && (
@@ -1370,9 +1381,14 @@ function Generator({ onSent, base }) {
         </details>}
 
         {/* ─── Enviar / generar ─── */}
+        {!canGenerate && paraEnviar.length > 0 && (
+          <div className="faltan-aviso" role="status">
+            Para enviar, llena: {paraEnviar.join(paraEnviar.length === 2 ? " y " : ", ")}.
+          </div>
+        )}
         {canGenerate && faltan.length > 0 && (
           <div className="faltan-aviso" role="status">
-            Faltan {faltan.length === 1 ? "1 dato" : `${faltan.length} datos`} en el contrato:{" "}
+            {faltan.length === 1 ? "Falta 1 dato" : `Faltan ${faltan.length} datos`} en el contrato:{" "}
             {faltan.slice(0, 4).join(", ").toLowerCase()}{faltan.length > 4 ? " y más" : ""}.
             {" "}Se ven en color en la hoja.
           </div>
