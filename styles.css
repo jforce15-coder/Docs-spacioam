@@ -239,7 +239,7 @@ input, textarea, select { font-family: inherit; font-size: inherit; color: inher
   font-size: 9px;
   letter-spacing: var(--tr-eyebrow);
   text-transform: uppercase;
-  color: var(--earth);
+  color: var(--fg-muted);   /* earth daba 3,3:1; graphite 5,2:1 (AA), Hub #1536 */
 }
 .field input, .field textarea, .field select {
   border: none;
@@ -1034,7 +1034,7 @@ details[open] summary { color: var(--ink); }
   letter-spacing: 0.28em; text-transform: uppercase; display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
 .panel .section-label .num { color: var(--earth); font-weight: 500; }
 .field > label, .field label { font-family: var(--sans); font-size: 10px; font-weight: 500; letter-spacing: 0.28em;
-  text-transform: uppercase; color: var(--earth); margin-bottom: 9px; display: block; }
+  text-transform: uppercase; color: var(--fg-muted); margin-bottom: 9px; display: block; }
 .field input, .field textarea, .field select {
   width: 100%; box-sizing: border-box; font-family: var(--sans); font-size: 14px; letter-spacing: 0.04em;
   color: var(--ink); padding: 13px 15px; background: var(--alabaster);
@@ -1042,7 +1042,7 @@ details[open] summary { color: var(--ink); }
   transition: border-color .18s var(--ease), box-shadow .18s var(--ease); }
 .field input:focus, .field textarea:focus, .field select:focus {
   border-color: var(--peach); box-shadow: 0 0 0 3px rgba(233,130,106,.35); }
-.field input::placeholder { color: var(--warm-grey); }
+.field input::placeholder, .field textarea::placeholder { color: var(--earth); }   /* el ejemplo se lee (warm-grey daba 1,4:1), Hub #1536 */
 .field { margin-bottom: 14px; }
 .field-row { display: flex; gap: 10px; }
 .field-row .field { flex: 1; min-width: 0; }
@@ -1114,3 +1114,13 @@ details[open] summary { color: var(--ink); }
 .blk-date { text-align: right !important; padding: 26px 0 22px 0 !important; }
 /* Línea en blanco adicional del editor = un renglón de espacio en la hoja */
 .blk-sp { height: 24px; position: relative; }
+
+/* ══ Teléfono y tableta: tocar sin que la pantalla se acerque (Hub #1536) ══
+   iOS acerca la página al tocar un campo con letra de menos de 16 px: en pantallas táctiles todo campo va a 16 px
+   (también el buscador de los selectores, que trae su tamaño escrito en línea). Lo que se toca mide al menos 44 px. */
+@media (hover: none) and (pointer: coarse), (max-width: 860px) {
+  input, textarea, select { font-size: 16px !important; }
+  .sa-search { min-height: 44px; box-sizing: border-box; }
+  .sa-btn, .sa-chip, .perm-chip, .btn-primary, .btn-secondary, .sign-tabs button, .preview-id .remove { min-height: 44px; }
+  .preview-id .remove { min-width: 44px; }
+}
