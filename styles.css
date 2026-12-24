@@ -160,6 +160,8 @@ input, textarea, select { font-family: inherit; font-size: inherit; color: inher
   background: var(--alabaster);
 }
 .drop-icon {
+  display: flex;
+  justify-content: center;
   font-family: var(--serif);
   font-size: 32px;
   line-height: 1;
@@ -1123,4 +1125,8 @@ details[open] summary { color: var(--ink); }
   .sa-search { min-height: 44px; box-sizing: border-box; }
   .sa-btn, .sa-chip, .perm-chip, .btn-primary, .btn-secondary, .sign-tabs button, .preview-id .remove { min-height: 44px; }
   .preview-id .remove { min-width: 44px; }
+  /* Ronda de Docs (24-dic-2026): los segmentos (Desde cero · Usar uno existente, Plazo), el selector de tipo,
+     los botones de secciones y la cuenta medían de 27 a 41 px. */
+  .panel-seg button, .sa-seg button, .sa-select-btn, .sec-btn, .sa-avatar { min-height: 44px; }
+  .sa-avatar { min-width: 44px; }
 }

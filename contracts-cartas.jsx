@@ -9,10 +9,12 @@
 
 const CARTA_DEFAULTS = {
   cartaTitulo: "Carta de recomendación",
-  cartaAtencion: "Administración\nCondominio Serena de Arrazola",
+  /* Ejemplo sin datos de personas (el repo es público y la carta sale de aquí): lo que se cambia va en ⟦…⟧,
+     se ve en color en la hoja y el aviso «Faltan N datos» lo nombra hasta que se escribe. */
+  cartaAtencion: "",
   cartaSaludo: "Estimados señores:",
   cartaCuerpo: [
-    "Por medio de la presente, nosotros en Spacio AM extendemos esta carta de recomendación a favor del señor **Juan Pablo Cortés Soto**, de nacionalidad **chilena** y con pasaporte número **F56188393**, quien ocupó una de nuestras propiedades ubicada en **Andares, zona 12**.",
+    "Por medio de la presente, nosotros en Spacio AM extendemos esta carta de recomendación a favor de **⟦nombre de la persona⟧**, de nacionalidad **⟦nacionalidad⟧** y con documento de identificación número **⟦número de documento⟧**, quien ocupó una de nuestras propiedades ubicada en **⟦propiedad⟧**.",
     "Durante todo el tiempo que estuvo con nosotros, se desempeñó como un **excelente inquilino**. Mantuvo la propiedad en muy buen estado, fue respetuoso con las normas de convivencia y con las áreas comunes, y en todo momento demostró responsabilidad, orden y una comunicación cordial.",
     "No dudamos en recomendarlo como un **inquilino ejemplar**, y confiamos en que será un excelente aporte para su comunidad.",
     "Quedamos a su entera disposición para ampliar cualquier información que consideren necesaria.",
