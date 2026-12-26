@@ -229,7 +229,7 @@ function DPIDrop({ onFile, fileUrl, onRemove }) {
         if (f && f.type.startsWith("image/")) onFile(f);
       }}
     >
-      <div className="drop-icon">⌶</div>
+      <div className="drop-icon" aria-hidden="true"><PIcon name="camera" size={30} stroke="var(--ink)" /></div>
       <div className="drop-title">Subir foto del DPI</div>
       <div className="drop-hint"><span className="drop-pc">Arrastra una imagen aquí, o haz clic.</span><span className="drop-tactil">Toca para tomar o elegir la foto.</span><br/>Se llenan solos el nombre y el número.</div>
       <input
@@ -444,7 +444,9 @@ function Generator({ onSent, base }) {
     ? !!(data.repNombre && data.repDPI && data.entidadNombre)
     : !!(data.duenoNombre && data.duenoDPI);
   /* Si «Enviar para firma» queda gris, se dice qué falta (antes el botón solo se apagaba sin explicar). */
-  const _req = isCarta
+  const _req = isArq
+    ? [["arqNombre", "nombre del arquitecto"], ["arqDPI|arqNIT", "DPI o NIT"]]
+    : isCarta
     ? [["cartaTitulo", "título de la carta"], ["cartaCuerpo", "cuerpo"], ["cartaFirmaNombre", "nombre de quien firma"]]
     : isEmpleado
     ? [["empNombre", "nombre completo"]]
@@ -453,7 +455,8 @@ function Generator({ onSent, base }) {
     : isJuridica
     ? [["repNombre", "nombre del representante"], ["repDPI", "DPI del representante"], ["entidadNombre", "nombre de la entidad"]]
     : [["duenoNombre", "nombre completo"], ["duenoDPI", "número de DPI"]];
-  const paraEnviar = _req.filter(([k]) => !String(data[k] || "").trim()).map(([, l]) => l);
+  /* «a|b» = basta con uno de los dos (arquitectura: DPI o NIT). Antes arquitectura caía en los campos del dueño. */
+  const paraEnviar = _req.filter(([k]) => !k.split("|").some((c) => String(data[c] || "").trim())).map(([, l]) => l);
 
   /* Ningún campo del contrato queda vacío sin avisar: se leen los datos que
      la hoja muestra en color (⟦…⟧ → .blk-ph) y se avisan junto al botón. */
@@ -882,7 +885,7 @@ function Generator({ onSent, base }) {
           </div>
           <div className="field">
             <label>A la atención de</label>
-            <textarea rows={2} value={data.cartaAtencion} placeholder={"Administración\nCondominio Serena de Arrazola"} onChange={(e) => set("cartaAtencion", e.target.value)} />
+            <textarea rows={2} value={data.cartaAtencion} placeholder={"Administración\nNombre del edificio o empresa"} onChange={(e) => set("cartaAtencion", e.target.value)} />
             <div className="footnote">Una línea por renglón.</div>
           </div>
           <div className="field">
@@ -1383,7 +1386,7 @@ function Generator({ onSent, base }) {
         {/* ─── Enviar / generar ─── */}
         {!canGenerate && paraEnviar.length > 0 && (
           <div className="faltan-aviso" role="status">
-            Para enviar, llena: {paraEnviar.join(paraEnviar.length === 2 ? " y " : ", ")}.
+            Para enviar, llena: {paraEnviar.length > 1 ? paraEnviar.slice(0, -1).join(", ") + " y " + paraEnviar[paraEnviar.length - 1] : paraEnviar[0]}.
           </div>
         )}
         {canGenerate && faltan.length > 0 && (
