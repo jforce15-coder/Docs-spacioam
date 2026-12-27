@@ -15,7 +15,10 @@ on:
       - ".github/enlaces.js"
       - ".github/hoja-segura.js"
       - ".github/papeles.js"
+      - ".github/lo-que-usan.js"
       - "docs-store.js"
+      - "sheets-sync.js"
+      - "emails.js"
       - "perms.js"
       - ".github/llaves-literales.js"
       - "404.html"
@@ -63,6 +66,9 @@ jobs:
 
       - name: Cada papel ve y cambia lo suyo en Docs (dobles)
         run: node .github/papeles.js
+
+      - name: Lo que Epi, Grow y Mi usan de Docs sigue ahí
+        run: node .github/lo-que-usan.js
 
       - name: JSON y .clasp.json
         run: |

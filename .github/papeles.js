@@ -41,7 +41,7 @@ const post = (q, b) => JSON.parse(ctx.doPost({ postData: { contents: J(Object.as
 const get = q => JSON.parse(ctx.doGet({ parameter: Object.assign({ token: 't' }, q) }).texto);
 
 /* 1 · la lista */
-const TODOS = ['S1', 'C1', 'A1', 'S2'], VE = { duena: TODOS, principal: TODOS, secundario: TODOS, genera: TODOS, firma: TODOS, registro: TODOS, epi: ['A1'], mi: ['C1'], hola: [], socio: ['C1'], tecnico: ['A1'], dueno: ['S2'] };
+const TODOS = ['S1', 'C1', 'A1', 'S2'], VE = { duena: TODOS, principal: TODOS, secundario: [], genera: TODOS, firma: TODOS, registro: TODOS, epi: ['A1'], mi: ['C1'], hola: [], socio: ['C1'], tecnico: ['A1'], dueno: ['S2'] };
 for (const q of Object.keys(VE)) caso(q, () => { nuevo(); const r = post(q, { action: 'listarDocs' }); igual([(r.docs || []).map(d => d.folio), r.parcial], [VE[q], VE[q] !== TODOS], 'lista de «' + q + '»: ' + (VE[q].join(' ') || 'nada')); });
 caso('robot', () => { nuevo(); ok(post('robot', { action: 'listarDocs' }).docs.length === 4, 'la llave del robot, como siempre'); });
 caso('permisos', () => { nuevo(); igual([Object.keys(post('duena', { action: 'permisos', modo: 'leer' }).permisos).length, Object.keys(post('genera', { action: 'permisos', modo: 'leer' }).permisos), post('socio', { action: 'permisos', modo: 'leer' }).permisos], [4, ['genera' + T], {}], 'permisos: el principal lee los de todos y los demás los suyos'); });
