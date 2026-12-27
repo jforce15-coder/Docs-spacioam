@@ -17,6 +17,9 @@ on:
       - "admin.jsx"
       - "emails.js"
       - "sheets-sync.js"
+      - "account.jsx"
+      - "i18n.js"
+      - ".github/mi-cuenta.js"
 
 jobs:
   revisar:
@@ -41,6 +44,9 @@ jobs:
       - name: Entrar nunca depende del cupo, la sesión firmada se revisa aquí si el login no contesta y lo que no tiene firma válida no entra (dobles)
         # 18-nov-2026, Juan: «El cupo nunca nos debería evitar que hagamos login».
         run: node .github/entrar-sin-cupo.js apps-script
+
+      - name: Mi cuenta, «Guardado» solo cuando el login acepta, y la contraseña cambia con la actual (dobles)
+        run: node .github/mi-cuenta.js
 
       - name: Ninguna llave escrita en el Apps Script (repo público)
         # Paso 2 de sacar el TOKEN de PROPS_DEFAULT: las llaves viven solo en las Propiedades del script.
