@@ -491,7 +491,7 @@ function DocDetail({ doc, onClose, onChange, onSign, onToast, onDuplicar, lang, 
             {gestion && !cerrado && doc.estado !== "firmado" && doc.estado !== "programado" && (
               <button className="sa-btn ghost sa-tip" data-tip="Vuelve a enviar el correo con el mismo enlace de firma." disabled={!!busy} onClick={reenviar}>{busy || "Reenviar"}</button>
             )}
-            {gestion && cerrado && (
+            {gestion && cerrado && !doc.certificado && (
               <button className="sa-btn ghost sa-tip" data-tip="Reabre el envío cancelado y manda de nuevo el correo de firma." disabled={!!busy} onClick={reenviar}>{busy || "Reactivar"}</button>
             )}
             {gestion && doc.estado !== "firmado" && doc.estado !== "programado" && !cerrado && (
@@ -1018,28 +1018,8 @@ function AdminApp() {
     if (!S || !S.endpoint()) { setSincronizado(true); return; }
     let vivo = true;
     const traer = () => S.flush().then(() => S.pull())
-      .then(() => { if (!vivo) return; setSincronizado(true); setRefreshKey((k) => k + 1); setPublicKey((k) => k + 1); aligerar(); })
+      .then(() => { if (!vivo) return; setSincronizado(true); setRefreshKey((k) => k + 1); setPublicKey((k) => k + 1); })
       .catch(() => { if (vivo) setSincronizado(true); });
-    /* Documentos firmados antes de la compactación: se aligeran una sola
-       vez, uno por uno, y se vuelven a escribir con verificación. La próxima
-       vez que alguien abra su enlace ya llega el documento liviano. */
-    let aligerando = false;
-    const aligerar = async () => {
-      if (aligerando || !window.docTieneFirmasPesadas || (S.esParcial && S.esParcial())) return;
-      aligerando = true;
-      const pesados = (window.Docs.all() || []).filter((d) => !d.demo && window.docTieneFirmasPesadas(d));
-      for (const d of pesados) {
-        if (!vivo) break;
-        try {
-          const liv = await window.compactDocSignatures(d);
-          /* Éxito = el documento se redujo, no un umbral absoluto. Se guarda
-             con la marca en ambos casos para no reprocesarlo cada vez. */
-          const guardado = window.Docs.upsert(liv) || liv;
-          if (JSON.stringify(liv).length < JSON.stringify(d).length) await S.push("actualizar", guardado);
-        } catch (err) {}
-      }
-      aligerando = false;
-    };
     traer();
     const alVolver = () => { if (document.visibilityState === "visible") traer(); };
     document.addEventListener("visibilitychange", alVolver);

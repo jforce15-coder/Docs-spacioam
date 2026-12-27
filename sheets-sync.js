@@ -504,6 +504,8 @@
     var e = String((r && r.error) || "");
     if (!e || e === "timeout" || /fetch|network|Failed|abort/i.test(e)) return "sin conexión";
     if (e === "session") return "tu sesión venció";
+    if (e === "tope_dia") return "ya se crearon los adelantos permitidos por hoy";
+    if (e === "firma_aparte") return "la firma se pone después de crear el documento";
     if (e === "sin_permiso") return "no tienes permiso para esto en Docs";
     return e;
   }
@@ -580,6 +582,7 @@
       (doc.firmantes || []).map(function (f) { return f.email; }).join(",");
     if (!destinos) return { error: "sin_destino" };
     return {
+      docId: doc.id || "",
       to: destinos,
       nota: (extra && extra.mensaje) || doc.mensaje || "",
       asunto: (extra && extra.asunto) || ASUNTOS[id] || ("Spacio AM · " + (doc.nombre || doc.tipoLabel)),

@@ -127,10 +127,10 @@ El web app envía `POST` con el cuerpo en JSON. Las páginas todavía mandan `to
 | Acción | Para qué |
 |---|---|
 | `ping` | Comprobar que el endpoint responde |
-| `upsertContrato` | Escribe/actualiza la fila del documento en `CONTRATOS` y sus filas en `FIRMAS` (busca por folio: no duplica) |
-| `guardarDoc` | Guarda el documento completo en `DOCUMENTOS`. **Conserva lo que no llega**: un campo, una llave de `data` (p. ej. el DPI) o una firma que falte en lo que manda el cliente no se borra |
-| `crearDoc` | Crea el documento nuevo. Si el id ya existe (reintento), no lo pisa |
-| `cambiarDoc` | Cambia solo campos sueltos (nombre, estado, motivo, propiedad, envío, correo de firma) y agrega notas al historial. Nunca toca `data` ni las firmas |
+| `upsertContrato` | Escribe/actualiza la fila del documento en `CONTRATOS` y sus filas en `FIRMAS` (busca por folio: no duplica). Si el documento está en `DOCUMENTOS`, el servidor arma las filas desde él (`filasDoc_`) |
+| `guardarDoc` | Guarda el documento completo en `DOCUMENTOS`. **Conserva lo que no llega**: un campo, una llave de `data` (p. ej. el DPI) o una firma que falte en lo que manda el cliente no se borra. El folio, el tipo, los firmantes, las firmas y el certificado salen siempre de la hoja; si trae una firma nueva, entra una sola y con el permiso de ponerla |
+| `crearDoc` | Crea el documento nuevo. Si el id ya existe (reintento), no lo pisa. Nace sin firmas de la otra parte |
+| `cambiarDoc` | Cambia solo campos sueltos (nombre, estado, motivo, propiedad, envío, correo de firma) y agrega notas al historial. Nunca toca `data` ni las firmas, y no da por firmado un documento. Para cambiar el correo de quien firma, se cancela y se crea otro |
 | `firmar` | Agrega solo una firma (de un firmante o de Spacio AM) y calcula el estado y el certificado. Si esa firma ya estaba, responde ok sin cambiar nada. Sin sesión solo vale para la firma de un firmante de afuera |
 | `listarDocs` | Devuelve los documentos que le tocan a quien entró: `parcial: true` si no son todos, y `yo` con sus permisos |
 | `getDoc` | Devuelve un documento por id — lo usa el enlace `?firmar=` |
@@ -145,6 +145,12 @@ Todas piden además la sesión de quien entró (`js/sa-sesion.js` la agrega sola
 
 Con sesión, cada quien ve y cambia según su papel (`capacidades_` y `permitido_` en `Código.js`); si no le toca, responde
 `sin_permiso`. Lo cuida `.github/papeles.js`.
+
+Los adelantos de Epi nacen con folio `SAM-E…`, un solo firmante y estado «enviado». Cada persona puede pedir 10 al día y un
+administrador de Epi crear 60 (`ADELANTOS_DIA_`); al pasar, responde `tope_dia`.
+
+De los envíos programados de un documento sale solo el grupo más nuevo. Una fila que lleva más de 15 minutos «preparando» pasa a
+«error».
 
 El `GET` solo responde `ping` y `getDoc` con el id del enlace. Lo cuida `.github/lecturas.js`.
 
