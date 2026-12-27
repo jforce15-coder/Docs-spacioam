@@ -8,10 +8,11 @@ const DIR = process.argv[2] || path.join(__dirname, '..', 'apps-script');
 let fallo = 0; const ok = (c, m) => { console.log((c ? '✓ ' : '::error::') + m); if (!c) fallo = 1; };
 const bytes = b => Array.from(b).map(x => (x > 127 ? x - 256 : x)), hash = t => crypto.createHash('sha256').update(t).digest();
 let hojas, props, cache, correos, tocadas;
+const entra = v => (typeof v === 'string' && v[0] === "'" ? v.slice(1) : v === undefined ? '' : v);   // como Sheets: el «'» inicial solo dice «es texto»
 const hoja = n => { const filas = hojas[n]; return { filas, getLastRow: () => filas.length, getMaxRows: () => 100, getMaxColumns: () => 20, getLastColumn: () => 20, setFrozenRows() {}, setRowHeight() {}, setColumnWidth() {}, insertColumnsAfter() {},
-  appendRow: r => { filas.push(r.slice()); }, deleteRow: i => { filas.splice(i - 1, 1); },
+  appendRow: r => { filas.push(r.map(entra)); }, deleteRow: i => { filas.splice(i - 1, 1); },
   getDataRange: () => ({ getValues: () => filas.map(r => r.slice()) }),
-  getRange: (f, c, nf = 1, nc = 1) => { const g = { getValues: () => Array.from({ length: nf }, (_, i) => Array.from({ length: nc }, (_, j) => ((filas[f - 1 + i] || [])[c - 1 + j] ?? ''))), setValues: v => { v.forEach((r, i) => r.forEach((x, j) => { (filas[f - 1 + i] = filas[f - 1 + i] || [])[c - 1 + j] = x === undefined ? '' : x; })); return g; }, setValue: v => { filas[f - 1][c - 1] = v; return g; } };
+  getRange: (f, c, nf = 1, nc = 1) => { const g = { getValues: () => Array.from({ length: nf }, (_, i) => Array.from({ length: nc }, (_, j) => ((filas[f - 1 + i] || [])[c - 1 + j] ?? ''))), setValues: v => { v.forEach((r, i) => r.forEach((x, j) => { (filas[f - 1 + i] = filas[f - 1 + i] || [])[c - 1 + j] = entra(x); })); return g; }, setValue: v => { filas[f - 1][c - 1] = v; return g; } };
     for (const k of ['setFontWeight', 'setBackground', 'setFontColor', 'setFontFamily', 'setFontSize', 'setVerticalAlignment', 'setWrap', 'setNumberFormat']) g[k] = () => g; return g; } }; };
 const libro = { getName: () => 'x', getSheetByName: n => { tocadas++; return hojas[n] ? hoja(n) : null; }, insertSheet: n => { hojas[n] = []; return hoja(n); } };
 const ctx = { console: { log() {}, warn() {}, error() {} }, JSON, Date, Math, String, Number, Object, Array, RegExp, Error, isNaN, Logger: { log() {} },

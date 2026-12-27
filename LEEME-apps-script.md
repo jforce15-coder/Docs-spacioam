@@ -33,7 +33,7 @@ Eso crea en la hoja de cálculo cinco pestañas con formato legible:
 |---|---|
 | `CONTRATOS` | Una fila por documento: folio, fechas, firmantes, estado, certificado, ruta en Drive |
 | `FIRMAS` | Una fila por firmante: parte, nombre, correo, método, huella del documento |
-| `DOCUMENTOS` | El documento completo en JSON — es lo que hace que el enlace de firma funcione en cualquier dispositivo. Va en trozos que empiezan con «~» (así la hoja no les cambia nada); los de antes, sin «~», se leen igual |
+| `DOCUMENTOS` | El documento completo en JSON — es lo que hace que el enlace de firma funcione en cualquier dispositivo. Va en trozos guardados como texto, así la hoja no les cambia nada |
 | `PERMISOS` | Quién puede generar, firmar y administrar |
 | `FIRMAS_GUARDADAS` | La firma que cada usuario decidió guardar para futuros contratos |
 

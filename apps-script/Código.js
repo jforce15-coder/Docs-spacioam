@@ -116,8 +116,11 @@ function ss_() { return SpreadsheetApp.openById(P_('SHEET_ID')); }
 /* Lo que se guarda en la hoja entra como texto tal cual, nunca como fórmula (igual que en Hola). Toda fila se escribe con
    agregarFila_ o ponerFilas_ y una celda suelta con setValue(celda_(x)). Lo cuida .github/hoja-segura.js. */
 function textoHoja_(v) { var t = String(v == null ? '' : v); return /^[\s]*[=+\-@']/.test(t) ? "'" + t : t; }
+/* Texto que siempre lleva su «'» delante, empiece como empiece: la hoja se lo queda y al leer sale tal cual. */
+function comoTexto_(v) { v = String(v == null ? '' : v); return v ? { texto: v } : ''; }
 function celda_(v) {
   if (typeof v === 'string') return textoHoja_(v);
+  if (v && typeof v === 'object' && typeof v.texto === 'string') return "'" + v.texto;
   return v && typeof v === 'object' && Object.prototype.toString.call(v) !== '[object Date]' ? textoHoja_(JSON.stringify(v)) : v;
 }
 function agregarFila_(sh, fila) { sh.appendRow(fila.map(celda_)); }
@@ -342,10 +345,9 @@ function upsertContrato_(p) {
  * reparte en trozos de 45,000 caracteres a lo ancho de la fila
  * (columnas 5, 6, 7…) y se vuelve a unir al leer. Las filas viejas
  * escritas en una sola celda se siguen leyendo igual.
- * Cada trozo empieza con «~»: así la hoja lo guarda como texto, sin cambiarle
- * nada, empiece como empiece. unirTrozos_ lee lo nuevo y lo de antes (un
- * registro de antes empieza con «{»). OJO: unirTrozos_ no se quita aunque se
- * vuelva atrás lo demás, porque lo ya guardado con «~» dejaría de leerse.
+ * Cada trozo se escribe con comoTexto_: la hoja lo guarda como texto, sin
+ * cambiarle nada, y se lee igual que siempre (también con el código de antes).
+ * unirTrozos_ lee además un registro cuyos trozos empiecen con «~».
  */
 
 var REG_COL = 5;        /* primera columna del registro */
@@ -354,7 +356,7 @@ var REG_MAX = 12;       /* hasta 12 trozos ≈ 540,000 caracteres */
 
 function trozos_(txt) {
   var out = [];
-  for (var i = 0; i < txt.length; i += REG_TROZO) out.push('~' + txt.substring(i, i + REG_TROZO));
+  for (var i = 0; i < txt.length; i += REG_TROZO) out.push(txt.substring(i, i + REG_TROZO));
   return out.length ? out : [''];
 }
 function unirTrozos_(celdas) {
@@ -422,7 +424,7 @@ function escribirDoc_(d) {
   var ancho = h.getMaxColumns();
   var fila = new Array(ancho);
   fila[0] = d.id; fila[1] = d.folio || ''; fila[2] = new Date(); fila[3] = d.estado || '';
-  for (var i = 0; i < ancho - (REG_COL - 1); i++) fila[REG_COL - 1 + i] = partes[i] || '';
+  for (var i = 0; i < ancho - (REG_COL - 1); i++) fila[REG_COL - 1 + i] = comoTexto_(partes[i]);
   ponerFilas_(h.getRange(r, 1, 1, ancho), [fila]);
   SpreadsheetApp.flush();
 
@@ -606,12 +608,11 @@ function archivarPDF_(p) {
 
 /* ─── Permisos ───────────────────────────────────────────────── */
 
-/* El administrador principal: el dueño de la hoja (OWNER) o quien tiene ese rol en el login. */
+/* El administrador principal de los contratos: el dueño de la hoja (OWNER) o el de Grow, la app que los lleva en el login.
+   El rol en otra app no cuenta. */
 function esPrincipal_(ses) {
   if (!ses) return false;
-  var apps = ses.apps || {};
-  return correoDe_(ses) === String(P_('OWNER') || '').trim().toLowerCase() ||
-    Object.keys(apps).some(function (k) { return apps[k] === 'admin_principal'; });
+  return correoDe_(ses) === String(P_('OWNER') || '').trim().toLowerCase() || (ses.apps || {}).grow === 'admin_principal';
 }
 function correoDe_(ses) { return String((ses && ses.email) || '-').trim().toLowerCase(); }
 
@@ -703,16 +704,19 @@ function programarCorreo_(p) {
 
   cancelarProgramado_(p.docId);   /* reprogramar reemplaza, no duplica */
   var h = hoja_('PROGRAMADOS');
-  var ids = [];
+  var ids = [], bien = true;
   p.envios.forEach(function (env, i) {
-    var partes = trozos_(JSON.stringify(env));
+    var txt = JSON.stringify(env), partes = trozos_(txt);
     var necesarias = PROG_COL - 1 + partes.length;
     if (h.getMaxColumns() < necesarias) h.insertColumnsAfter(h.getMaxColumns(), necesarias - h.getMaxColumns());
     var id = p.docId + '_' + Date.now() + '_' + i;
-    agregarFila_(h, [id, p.docId, p.folio || '', env.to, p.etiqueta || '', cuando.toISOString(), 'pendiente', '', ''].concat(partes));
+    agregarFila_(h, [id, p.docId, p.folio || '', env.to, p.etiqueta || '', cuando.toISOString(), 'pendiente', '', ''].concat(partes.map(comoTexto_)));
+    SpreadsheetApp.flush();
+    /* Igual que en escribirDoc_: se relee y se compara. Si no quedó idéntico, no sale ninguno y se dice. */
+    if (unirTrozos_(h.getRange(h.getLastRow(), PROG_COL, 1, partes.length).getValues()[0]) !== txt) bien = false;
     ids.push(id);
   });
-  SpreadsheetApp.flush();
+  if (!bien) { cancelarProgramado_(p.docId); return { ok: false, error: 'no_verificado' }; }
   return { ok: true, ids: ids, sale: cuando.toISOString() };
 }
 
