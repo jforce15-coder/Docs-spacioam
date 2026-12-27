@@ -33,7 +33,7 @@ Eso crea en la hoja de cálculo cinco pestañas con formato legible:
 |---|---|
 | `CONTRATOS` | Una fila por documento: folio, fechas, firmantes, estado, certificado, ruta en Drive |
 | `FIRMAS` | Una fila por firmante: parte, nombre, correo, método, huella del documento |
-| `DOCUMENTOS` | El documento completo en JSON — es lo que hace que el enlace de firma funcione en cualquier dispositivo |
+| `DOCUMENTOS` | El documento completo en JSON — es lo que hace que el enlace de firma funcione en cualquier dispositivo. Va en trozos que empiezan con «~» (así la hoja no les cambia nada); los de antes, sin «~», se leen igual |
 | `PERMISOS` | Quién puede generar, firmar y administrar |
 | `FIRMAS_GUARDADAS` | La firma que cada usuario decidió guardar para futuros contratos |
 
@@ -137,8 +137,8 @@ El web app envía `POST` con el cuerpo en JSON. Todas llevan `token`.
 | `borrarDoc` | Elimina un documento del registro |
 | `enviarCorreo` | Manda el correo HTML (con PDF adjunto opcional) |
 | `archivarPDF` | Sube el PDF firmado a Drive, creando año / mes / categoría |
-| `permisos` | Lee o guarda los permisos por usuario |
-| `firmaGuardada` | Lee, guarda o borra la firma reutilizable de un usuario |
+| `permisos` | Lee los permisos por usuario. Guardarlos: solo el administrador principal |
+| `firmaGuardada` | Lee, guarda o borra la firma reutilizable de quien entró (cada quien la suya) |
 
 Todas piden además la sesión de quien entró (`js/sa-sesion.js` la agrega sola) o la llave del robot. Sin ella solo pasan
 `ping`, `enlace` y lo que necesita quien firma con su enlace: `getDoc`, `firmar` y la copia de su documento (`firmaExterna_`).
