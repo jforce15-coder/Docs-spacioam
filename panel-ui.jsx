@@ -36,7 +36,7 @@ function PanelSeg({ options, value, onChange, size = "md" }) {
   const fs = size === "sm" ? 10.5 : 11;
   const pd = usePildora(value);
   return (
-    <div ref={pd.bar} style={{ position: "relative", display: "inline-flex", padding: 3, background: "var(--beige-soft)", borderRadius: 999, gap: 2 }}>
+    <div ref={pd.bar} className="panel-seg" style={{ position: "relative", display: "inline-flex", padding: 3, background: "var(--beige-soft)", borderRadius: 999, gap: 2 }}>
       {pd.mov && <i ref={pd.pil} className="sa-pildora" aria-hidden="true" style={{ position: "absolute", left: 0, top: 0, zIndex: 0, pointerEvents: "none", background: "var(--alabaster)", borderRadius: 999, boxShadow: "var(--shadow-xs)" }} />}
       {options.map((o) => {
         const active = o.value === value, fondo = active && !pd.mov;
@@ -72,17 +72,17 @@ function PanelSelect({ value, options, onChange, icon, minWidth = 240, searchabl
 
   return (
     <div ref={ref} style={{ position: "relative", width: block ? "100%" : undefined }}>
-      <button type="button" onClick={() => setOpen((o) => !o)} style={{
+      <button type="button" className="sa-select-btn" onClick={() => setOpen((o) => !o)} style={{
         display: "flex", alignItems: "center", gap: 10, cursor: "pointer", width: block ? "100%" : undefined,
         background: "var(--alabaster)", border: "1px solid var(--ink-08)", borderRadius: 999,
         padding: "12px 16px", fontFamily: "var(--sans)", fontSize: 12.5, letterSpacing: "0.06em",
         color: "var(--ink)", boxShadow: "var(--shadow-xs)", transition: "border-color .18s var(--ease)",
       }}>
         {icon && <PIcon name={icon} size={15} stroke="var(--earth)" />}
-        <span style={{ fontWeight: 500, textAlign: "left", flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span style={{ fontWeight: 500, textAlign: "left", flex: "1 0 auto", maxWidth: "75%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {cur ? cur.label : (placeholder || "")}
         </span>
-        {cur && cur.sub && <span style={{ fontSize: 9.5, letterSpacing: ".16em", textTransform: "uppercase", color: "var(--fg-muted)", flexShrink: 0 }}>{cur.sub}</span>}
+        {cur && cur.sub && <span style={{ fontSize: 9.5, letterSpacing: ".16em", textTransform: "uppercase", color: "var(--fg-muted)", flex: "0 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.sub}</span>}
         <PIcon name="chevronDown" size={14} stroke="var(--earth)" />
       </button>
       {open && (
