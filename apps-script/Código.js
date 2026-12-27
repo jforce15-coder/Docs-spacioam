@@ -360,7 +360,7 @@ function firmaExterna_(p) {
     var prueba = aplicarFirma_(JSON.parse(JSON.stringify(dd)), p);
     if (!prueba.ok) return false;
     c.put('firmaExt_' + dd.folio, dd.id, 900);   // la fila de este documento, los próximos 15 min
-    if (prueba.doc.estado === 'firmado') {
+    if (!prueba.ya && prueba.doc.estado === 'firmado') {   // la copia sale una vez, con la firma que cierra el documento
       var dest2 = (prueba.doc.firmantes || []).map(function (f) { return String(f.email || '').trim().toLowerCase(); }).filter(Boolean);
       c.put('firmaCopia_' + clave_(dest2), JSON.stringify(dest2.concat([String(prueba.doc.contraparteEmail || '').trim().toLowerCase()])), 1800);
     }

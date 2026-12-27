@@ -54,6 +54,7 @@ for (const exigir of [null, '0', '1']) {
   nuevo(exigir); const d = post({ action: 'getDoc', id: ID }).doc, f = post({ action: 'firmar', id: ID, firmanteId: 'f1', firma: { img: IMG, metodo: 'drawn' } });
   ok(d.id === ID && f.ok && f.doc.estado === 'firmado' && post({ action: 'upsertContrato', contrato: ['SAM-1'], firmas: [] }).ok && post({ action: 'enviarCorreo', to: 'ana@prueba.test', bcc: 'jefa@prueba.test', html: 'x' }).ok && correos.join() === 'ana@prueba.test', 'quien firma con su enlace: abre, firma y recibe su copia' + m);
   ok(post({ action: 'enviarCorreo', to: 'ana@prueba.test', html: 'x' }).error === 'session' && post({ action: 'firmar', id: ID, parte: 'spacio', firma: { img: IMG } }).error === 'session', 'y nada más que eso' + m);
+  ok(post({ action: 'firmar', id: ID, firmanteId: 'f1', firma: { img: IMG } }).ya && post({ action: 'enviarCorreo', to: 'ana@prueba.test', html: 'x' }).error === 'session' && correos.length === 1, 'repetir la firma contesta igual y no manda otra copia' + m);
   nuevo(exigir); const v = DOC(); v.firmantes[0].firma = { img: IMG, ts: 'x' }; v.estado = 'firmado'; ok(post({ action: 'guardarDoc', doc: v }).ok, 'la página de firma que ya estaba abierta (guardarDoc) también firma' + m);
 }
 process.exit(fallo);
