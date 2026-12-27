@@ -10,6 +10,7 @@ on:
     paths:
       - "apps-script/**"
       - ".github/entrar-sin-cupo.js"
+      - ".github/lecturas.js"
       - ".clasp.json"
       - ".github/enlaces.js"
       - ".github/llaves-literales.js"
@@ -45,6 +46,9 @@ jobs:
       - name: Ninguna llave escrita en el Apps Script (repo público)
         # Paso 2 de sacar el TOKEN de PROPS_DEFAULT: las llaves viven solo en las Propiedades del script.
         run: node .github/llaves-literales.js apps-script
+
+      - name: Cada acción pide la sesión, y quien firma abre y firma su documento con su enlace (dobles)
+        run: node .github/lecturas.js apps-script
 
       - name: Enlaces cortos con docs.spacioam.com (dobles, sin internet)
         # Hub #488 T4: el enlace para firmar salía largo (docs.spacioam.com/index.html?firmar=<id>).

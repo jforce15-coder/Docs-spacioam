@@ -170,7 +170,9 @@ function doPost(e) {
     var __tras = trasladoEntregar_(p); if (__tras) return __tras;   // traslado a Workspace: solo a alma@ (apps-script/traslado.js)
     var __diag = accesosDiag_(p) || cupoDiag_(p) || loginSecretoDiag_(p); if (__diag) return __diag;   // fase 1b: resumen de accesos (robot)
     var __ses = sesionDe_(p); registrarAcceso_(p.action, __ses ? true : esRobot_(p) ? 'r' : false);
-    var __bloq = (!__ses && firmaExterna_(p)) ? null : exigirSesion_(p.action, !!__ses, p, ['ping', 'enlace']); if (__bloq) return __bloq;   // fase 1c: solo bloquea con SESION_EXIGIR = 1
+    /* Siempre con sesión comprobada, la llave del robot o el enlace de quien firma (firmaExterna_); «ping» y «enlace» son
+       públicas. No depende de SESION_EXIGIR. */
+    if (!__ses && ['ping', 'enlace'].indexOf(p.action) < 0 && !esRobot_(p) && !firmaExterna_(p)) { registrarAcceso_('⛔ ' + p.action, false); return json_({ ok: false, error: 'session' }); }
   /* Enlaces cortos (#488 T4, enlaces.js): «enlace» es pública (la usa 404.html, sin TOKEN) y «acortar» pide sesión o la
      llave del robot (el Hub). Las dos antes del TOKEN y del candado del script. */
   if (p.action === 'enlace') return json_(abrirEnlace_(p.codigo));
@@ -211,9 +213,10 @@ function doPost(e) {
    · getDoc de ese documento (el id del enlace es la llave);
    · guardarDoc si lo ÚNICO nuevo es su firma (firmaNueva_);
    · justo después de firmar: upsertContrato de ese folio y la copia firmada a sus firmantes. */
+var ID_DOC_ = /^d[0-9a-z]{6,}$/;
 function firmaExterna_(p) {
   var a = String((p && p.action) || ''), c = CacheService.getScriptCache();
-  if (a === 'getDoc') return /^d[0-9a-z]{6,}$/.test(String(p.id || ''));
+  if (a === 'getDoc') return ID_DOC_.test(String(p.id || ''));
   if (a === 'guardarDoc') {
     var b = p.doc || {}, ant = b.id ? getDoc_(String(b.id)) : null;
     if (!firmaNueva_(ant, b)) return false;
@@ -226,7 +229,7 @@ function firmaExterna_(p) {
   }
   /* firmar: solo la firma de un firmante de la otra parte (nunca la de Spacio AM). */
   if (a === 'firmar') {
-    if (p.parte === 'spacio' || !/^d[0-9a-z]{6,}$/.test(String(p.id || ''))) return false;
+    if (p.parte === 'spacio' || !ID_DOC_.test(String(p.id || ''))) return false;
     var dd = getDoc_(String(p.id));
     if (!dd) return false;
     var prueba = aplicarFirma_(JSON.parse(JSON.stringify(dd)), p);
@@ -281,18 +284,16 @@ function canon_(v) {
   return JSON.stringify(v);
 }
 
-/** GET con JSONP: lo usa el enlace de firma en un dispositivo nuevo. */
+/** GET (con JSONP si se pide): solo «ping» y el documento de un enlace de firma, con su id. Lo demás va por doPost, con sesión. */
 function doGet(e) {
   var q = (e && e.parameter) || {};
   var cb = q.callback;
   var salida;
   try {
     if (!auth_(q))                        salida = { ok: false, error: 'token' };
-    else if (q.action === 'getDoc')       salida = { ok: true, doc: getDoc_(q.id) };
-    else if (q.action === 'listarDocs')   salida = { ok: true, docs: listarDocs_() };
-    else if (q.action === 'permisos')     salida = permisos_({ modo: 'leer' });
-    else if (q.action === 'firmaGuardada')salida = firmaGuardada_({ modo: 'leer', correo: q.correo });
-    else                                  salida = { ok: true, alive: true };
+    else if (q.action === 'getDoc')       salida = ID_DOC_.test(String(q.id || '')) ? { ok: true, doc: getDoc_(q.id) } : { ok: false, error: 'no_encontrado' };
+    else if (!q.action || q.action === 'ping') salida = { ok: true, alive: true };
+    else                                  salida = { ok: false, error: 'session' };
   } catch (err) {
     salida = { ok: false, error: String(err) };
   }

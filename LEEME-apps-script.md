@@ -140,11 +140,10 @@ El web app envía `POST` con el cuerpo en JSON. Todas llevan `token`.
 | `permisos` | Lee o guarda los permisos por usuario |
 | `firmaGuardada` | Lee, guarda o borra la firma reutilizable de un usuario |
 
-Para leer sin problemas de CORS existe también el `GET` con JSONP:
+Todas piden además la sesión de quien entró (`js/sa-sesion.js` la agrega sola) o la llave del robot. Sin ella solo pasan
+`ping`, `enlace` y lo que necesita quien firma con su enlace: `getDoc`, `firmar` y la copia de su documento (`firmaExterna_`).
 
-```
-…/exec?action=getDoc&id=doc_123&token=<TOKEN>&callback=cb
-```
+El `GET` solo responde `ping` y `getDoc` con el id del enlace. Lo cuida `.github/lecturas.js`.
 
 ---
 
