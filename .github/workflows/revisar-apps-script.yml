@@ -14,20 +14,11 @@ on:
       - ".clasp.json"
       - ".github/enlaces.js"
       - ".github/hoja-segura.js"
-      - ".github/papeles.js"
-      - ".github/lo-que-usan.js"
-      - "docs-store.js"
-      - "sheets-sync.js"
-      - "emails.js"
-      - "perms.js"
       - ".github/llaves-literales.js"
       - "404.html"
       - "admin.jsx"
       - "emails.js"
       - "sheets-sync.js"
-      - "account.jsx"
-      - "i18n.js"
-      - ".github/mi-cuenta.js"
 
 jobs:
   revisar:
@@ -53,9 +44,6 @@ jobs:
         # 18-nov-2026, Juan: «El cupo nunca nos debería evitar que hagamos login».
         run: node .github/entrar-sin-cupo.js apps-script
 
-      - name: Mi cuenta, «Guardado» solo cuando el login acepta, y la contraseña cambia con la actual (dobles)
-        run: node .github/mi-cuenta.js
-
       - name: Ninguna llave escrita en el Apps Script (repo público)
         # Paso 2 de sacar el TOKEN de PROPS_DEFAULT: las llaves viven solo en las Propiedades del script.
         run: node .github/llaves-literales.js apps-script
@@ -69,12 +57,6 @@ jobs:
 
       - name: Lo que se guarda en la hoja entra como texto, y cada quien cambia solo lo suyo (dobles)
         run: node .github/hoja-segura.js apps-script
-
-      - name: Cada papel ve y cambia lo suyo en Docs (dobles)
-        run: node .github/papeles.js
-
-      - name: Lo que Epi, Grow y Mi usan de Docs sigue ahí
-        run: node .github/lo-que-usan.js
 
       - name: JSON y .clasp.json
         run: |

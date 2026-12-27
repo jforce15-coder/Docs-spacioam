@@ -48,22 +48,22 @@ const MAL = '=1+1', IMG = 'data:image/png;base64,AAAA';
 
 /* 2 · todo entra como texto */
 caso('contratos y firmas', () => { nuevo(); const fila = ['+SAM-1', MAL, '-2', '@x', "'=1", ' =1', 'texto', { a: 1 }, [MAL]];
-  ok(post('principal.x', { action: 'upsertContrato', contrato: fila, firmas: [['+SAM-1', MAL], ['+SAM-1', '-3']] }).ok && post('principal.x', { action: 'upsertContrato', contrato: fila, firmas: [['+SAM-1', MAL]] }).ok, 'un contrato se guarda y se actualiza');
+  ok(post('ana.x', { action: 'upsertContrato', contrato: fila, firmas: [['+SAM-1', MAL], ['+SAM-1', '-3']] }).ok && post('ana.x', { action: 'upsertContrato', contrato: fila, firmas: [['+SAM-1', MAL]] }).ok, 'un contrato se guarda y se actualiza');
   igual([formulas, hojas.CONTRATOS.length, hojas.CONTRATOS[1].slice(0, 7), hojas.FIRMAS.slice(1)], [[], 2, fila.slice(0, 7), [['+SAM-1', MAL]]], 'contratos y firmas: entran como texto y no cambian'); });
 caso('documento', () => { nuevo(); let k = 0; const con = c => { /* el segundo trozo empieza justo con c */
     const d = { id: 'dabc12' + k++, folio: MAL, estado: '-x', firmantes: [], data: { t: '' } }, antes = J(d).indexOf('"t":"') + 5; d.data.t = 'x'.repeat(45000 - antes) + c.repeat(3) + 'y'.repeat(50000); return d; };
-  for (const c of ['=', '+', '-', '@', "'", '~', ' ', '7', '{']) { const d = con(c), r = post('principal.x', { action: 'crearDoc', doc: d }), g = post('principal.x', { action: 'getDoc', id: d.id });
-    ok(r.ok && J(Object.assign(g.doc, { creadoPor: undefined })) === J(d) && !formulas.length, 'un documento largo se lee igual que se escribió, con «' + c + '» donde empieza un trozo'); }
-  igual(post('principal.x', { action: 'listarDocs' }).docs.length, 9, 'y la lista los trae todos'); });
+  for (const c of ['=', '+', '-', '@', "'", '~', ' ', '7', '{']) { const d = con(c), r = post('ana.x', { action: 'crearDoc', doc: d }), g = post('ana.x', { action: 'getDoc', id: d.id });
+    ok(r.ok && J(g.doc) === J(d) && !formulas.length, 'un documento largo se lee igual que se escribió, con «' + c + '» donde empieza un trozo'); }
+  igual(post('ana.x', { action: 'listarDocs' }).docs.length, 9, 'y la lista los trae todos'); });
 caso('programados', () => { nuevo(); const e = { to: '+ana@prueba.test', asunto: MAL, html: 'h' };
-  ok(post('principal.x', { action: 'programarCorreo', docId: '=d', folio: MAL, etiqueta: '-1', sendAt: '2026-01-01T00:00:00Z', envios: [e] }).ok, 'un correo se programa');
+  ok(post('ana.x', { action: 'programarCorreo', docId: '=d', folio: MAL, etiqueta: '-1', sendAt: '2026-01-01T00:00:00Z', envios: [e] }).ok, 'un correo se programa');
   ctx.enviarProgramados(); igual([formulas, correos, hojas.PROGRAMADOS[1][6]], [[], [[e.to, MAL, 'h']], 'enviado'], 'programados: entran como texto y salen igual'); });
 
 /* 3 · lo de antes */
 caso('lo de antes', () => { nuevo(); const uno = { id: 'dviejo01', folio: 'SAM-1', estado: 'enviado', firmantes: [], data: { a: '~x' } }, t = J(uno), en = t.indexOf('~');
   hojas.DOCUMENTOS.push(['dviejo01', 'SAM-1', '', 'enviado', t.slice(0, en), t.slice(en)], ['dviejo02', '', '', '', J({ id: 'dviejo02' })]);
-  igual([post('principal.x', { action: 'getDoc', id: 'dviejo01' }).doc, post('principal.x', { action: 'listarDocs' }).docs.length], [uno, 2], 'los documentos de antes se leen igual, también con «~» donde empezaba un trozo');
-  ok(post('principal.x', { action: 'cambiarDoc', id: 'dviejo01', cambios: { nombre: 'Nuevo' } }).ok && post('principal.x', { action: 'getDoc', id: 'dviejo01' }).doc.nombre === 'Nuevo', 'uno de antes se cambia y se lee completo');
+  igual([post('ana.x', { action: 'getDoc', id: 'dviejo01' }).doc, post('ana.x', { action: 'listarDocs' }).docs.length], [uno, 2], 'los documentos de antes se leen igual, también con «~» donde empezaba un trozo');
+  ok(post('ana.x', { action: 'cambiarDoc', id: 'dviejo01', cambios: { nombre: 'Nuevo' } }).ok && post('ana.x', { action: 'getDoc', id: 'dviejo01' }).doc.nombre === 'Nuevo', 'uno de antes se cambia y se lee completo');
   hojas.PROGRAMADOS.push(['p1', 'dviejo02', '', 'ana@prueba.test', '', '2026-01-01T00:00:00Z', 'pendiente', '', '', J({ to: 'ana@prueba.test', asunto: 'A', html: 'h' })]); ctx.enviarProgramados(); igual(correos, [['ana@prueba.test', 'A', 'h']], 'un envío programado de antes también sale'); });
 
 caso('el código de antes', () => { nuevo(); let k = 0;
@@ -81,7 +81,7 @@ caso('relectura', () => { nuevo(); const u = ctx.comoTexto_; ctx.comoTexto_ = v 
 caso('permisos', () => { nuevo(); const g = q => post(q, { action: 'permisos', modo: 'guardar', correo: '=nueva@prueba.test', generar: true });
   igual([g('ana.x').error, g('sec.x').error, g('otra.x').error, hojas.PERMISOS.length], ['solo_administrador', 'solo_administrador', 'solo_administrador', 1], 'los permisos no los guarda cualquiera, tampoco el principal de otra app');
   igual([g('duena.x').ok, g('principal.x').ok, hojas.PERMISOS.length, formulas], [true, true, 2, []], 'el administrador principal sí');
-  ok(post('duena.x', { action: 'permisos', modo: 'leer' }).permisos['=nueva@prueba.test'].generar, 'y los lee'); });
+  ok(post('ana.x', { action: 'permisos', modo: 'leer' }).permisos['=nueva@prueba.test'].generar, 'y se leen con sesión, como hasta hoy'); });
 caso('firma guardada', () => { nuevo(); const f = (q, b) => post(q, Object.assign({ action: 'firmaGuardada' }, b));
   igual([f('ana.x', { modo: 'guardar', correo: 'Ana@prueba.test', nombre: MAL, img: IMG }).ok, f('ana.x', { modo: 'leer', correo: 'ana@prueba.test' }).firma, f('ana.x', { modo: 'leer' }).firma.img, formulas], [true, { email: 'ana@prueba.test', nombre: MAL, img: IMG }, IMG, []], 'cada quien guarda y lee su firma');
   igual([['leer', 'guardar', 'borrar'].map(modo => f('principal.x', { modo, correo: 'ana@prueba.test', img: IMG }).error), f('principal.x', { modo: 'leer' }), hojas.FIRMAS_GUARDADAS.length], [['solo_la_tuya', 'solo_la_tuya', 'solo_la_tuya'], { ok: true, firma: null }, 2], 'y solo la suya');

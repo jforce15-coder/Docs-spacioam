@@ -13,7 +13,7 @@
    · Op «enlace» (PÚBLICA, sin sesión ni TOKEN): { codigo } → { ok, data: { url } } y suma un clic. Solo ese dato; nunca
      crea la hoja ni filas. La usa 404.html, la página que GitHub Pages muestra para cualquier dirección que no existe.
    · Las dos van antes del TOKEN y del candado del script en doPost: no esperan a otra escritura.
-   · El código: 10 caracteres al azar (los de antes, de 5, siguen sirviendo; al volver a mandar ese enlace sale uno de 10) de 23456789abcdefghjkmnpqrstuvwxyz (sin 0/o ni 1/l/i). Si choca, se sortea otro.
+   · El código: 5 caracteres al azar de 23456789abcdefghjkmnpqrstuvwxyz (sin 0/o ni 1/l/i). Si choca, se sortea otro.
      El mismo enlace da siempre el mismo código.
    · El candado es el de usuario, no el del script: doPost y enviarProgramados ya tienen el del script cuando mandan un
      correo y acortan dentro.
@@ -21,14 +21,12 @@
 var ENLACES_HOJA_ = 'ENLACES';
 var ENLACES_CAB_ = ['codigo', 'url', 'app', 'creado', 'por', 'clics', 'ultimo'];
 var ENLACES_ABC_ = '23456789abcdefghjkmnpqrstuvwxyz';
-var ENLACES_RX_ = /^(?:[23456789abcdefghjkmnpqrstuvwxyz]{5}|[23456789abcdefghjkmnpqrstuvwxyz]{10})$/;
-var ENLACES_LARGO_ = 10;
-var ENLACES_FALLOS_MIN_ = 10;          // códigos que no existen, por minuto entre todos; después, los que no existen responden «espera»
+var ENLACES_RX_ = /^[23456789abcdefghjkmnpqrstuvwxyz]{5}$/;
 var ENLACES_APP_ = 'docs';
 var ENLACES_BASE_ = 'https://docs.spacioam.com/';
 var ENLACES_HOSTS_ = ['docs.spacioam.com', 'drive.google.com', 'docs.google.com'];
 var ENLACES_RESERVADOS_ = ['cname'];   // archivos del sitio con forma de código: esa dirección nunca llega a 404.html
-var ENLACES_MIN_ = 40;                 // el corto mide 36: uno de 40 o menos se deja
+var ENLACES_MIN_ = 40;                 // el corto mide 31: uno de 40 o menos se deja
 
 function enlacesLibro_() { return ss_(); }
 
@@ -61,7 +59,7 @@ function enlaceAcortable_(url) {
 function enlaceCodigoNuevo_(usados) {
   for (var intento = 0; intento < 20; intento++) {
     var c = '';
-    for (var i = 0; i < ENLACES_LARGO_; i++) c += ENLACES_ABC_.charAt(Math.floor(Math.random() * ENLACES_ABC_.length));
+    for (var i = 0; i < 5; i++) c += ENLACES_ABC_.charAt(Math.floor(Math.random() * ENLACES_ABC_.length));
     if (!usados[c] && ENLACES_RESERVADOS_.indexOf(c) < 0) return c;
   }
   throw new Error('No pude crear un código nuevo. Intenta otra vez.');
@@ -72,9 +70,9 @@ function enlaceGuardar_(url, por) {
   var u = enlaceUrlValida_(url);
   if (!u) throw new Error('Ese enlace no se puede acortar: solo los de ' + ENLACES_HOSTS_[0] + ' o de Google Drive.');
   var cache = CacheService.getScriptCache();
-  var k = 'enl10_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, u, Utilities.Charset.UTF_8));
+  var k = 'enl_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, u, Utilities.Charset.UTF_8));
   var ya = cache.get(k);
-  if (ya) return { codigo: ya, corto: ENLACES_BASE_ + ya };
+  if (ya && ENLACES_RX_.test(ya)) return { codigo: ya, corto: ENLACES_BASE_ + ya };
   var lock = LockService.getUserLock(), mio = !lock.hasLock();
   if (mio && !lock.tryLock(5000)) throw new Error('El acortador está ocupado. Intenta otra vez.');
   try {
@@ -82,7 +80,7 @@ function enlaceGuardar_(url, por) {
     for (var i = 1; i < v.length; i++) {
       var c = String(v[i][0] == null ? '' : v[i][0]).trim().toLowerCase();
       if (!c) continue;
-      if (String(v[i][1]) === u && c.length === ENLACES_LARGO_ && ENLACES_RX_.test(c)) { cache.put(k, c, 21600); return { codigo: c, corto: ENLACES_BASE_ + c }; }
+      if (String(v[i][1]) === u && ENLACES_RX_.test(c)) { cache.put(k, c, 21600); return { codigo: c, corto: ENLACES_BASE_ + c }; }
       usados[c] = true;
     }
     var codigo = enlaceCodigoNuevo_(usados), fila = Math.max(sh.getLastRow(), 1) + 1;
@@ -158,9 +156,6 @@ function abrirEnlace_(codigo) {
       } catch (e) { console.warn('abrirEnlace_ clic: ' + e); }
       return { ok: true, data: { url: url } };
     }
-    /* Uno que existe abre siempre; el tope es solo para los inventados. */
-    var cache = CacheService.getScriptCache(), min = 'enl_no_' + Math.floor(Date.now() / 60000), van = (Number(cache.get(min)) || 0) + 1;
-    cache.put(min, String(van), 120);
-    return van > ENLACES_FALLOS_MIN_ ? { ok: false, error: 'espera' } : NO;
+    return NO;
   } catch (e) { console.error('abrirEnlace_: ' + e); return NO; }
 }

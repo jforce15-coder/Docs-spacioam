@@ -46,7 +46,7 @@
     var msg = document.getElementById("msg"), punto = document.getElementById("punto"), otra = document.getElementById("otra");
     function fin(html, reintentar) { punto.hidden = true; msg.innerHTML = html; otra.hidden = !reintentar; }
 
-    var m = /^\/([23456789abcdefghjkmnpqrstuvwxyz]{5}|[23456789abcdefghjkmnpqrstuvwxyz]{10})\/?$/i.exec(location.pathname || "");
+    var m = /^\/([23456789abcdefghjkmnpqrstuvwxyz]{5})\/?$/i.exec(location.pathname || "");
     if (!m) { fin(NO_ESTA, false); return; }
     var codigo = m[1].toLowerCase();
     // Solo se abre un enlace de docs.spacioam.com o de Google Drive / Docs (igual que acepta el Apps Script).
@@ -62,7 +62,6 @@
           clearTimeout(t);
           var url = j && j.ok && j.data && String(j.data.url || "");
           if (url && seguro.test(url)) location.replace(url);
-          else if (j && j.error === "espera") fin("Hay muchos enlaces abriéndose. Espera un minuto e intenta de nuevo.", true);
           else fin(NO_ESTA, false);
         })
         .catch(function () {
