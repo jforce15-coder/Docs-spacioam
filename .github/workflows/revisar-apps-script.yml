@@ -10,8 +10,10 @@ on:
     paths:
       - "apps-script/**"
       - ".github/entrar-sin-cupo.js"
+      - ".github/lecturas.js"
       - ".clasp.json"
       - ".github/enlaces.js"
+      - ".github/hoja-segura.js"
       - ".github/llaves-literales.js"
       - "404.html"
       - "admin.jsx"
@@ -46,9 +48,15 @@ jobs:
         # Paso 2 de sacar el TOKEN de PROPS_DEFAULT: las llaves viven solo en las Propiedades del script.
         run: node .github/llaves-literales.js apps-script
 
+      - name: Cada acción pide la sesión, y quien firma abre y firma su documento con su enlace (dobles)
+        run: node .github/lecturas.js apps-script
+
       - name: Enlaces cortos con docs.spacioam.com (dobles, sin internet)
         # Hub #488 T4: el enlace para firmar salía largo (docs.spacioam.com/index.html?firmar=<id>).
         run: node .github/enlaces.js apps-script
+
+      - name: Lo que se guarda en la hoja entra como texto, y cada quien cambia solo lo suyo (dobles)
+        run: node .github/hoja-segura.js apps-script
 
       - name: JSON y .clasp.json
         run: |

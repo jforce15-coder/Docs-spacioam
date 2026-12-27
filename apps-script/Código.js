@@ -66,7 +66,7 @@ function instalar() {
 
   var hp = hoja_('PERMISOS');
   if (!buscarFila_(hp, 1, P_('OWNER'))) {
-    hp.appendRow([P_('OWNER'), 'Sí', 'Sí', 'Sí', new Date()]);
+    agregarFila_(hp, [P_('OWNER'), 'Sí', 'Sí', 'Sí', new Date()]);
   }
 
   var alias = GmailApp.getAliases();
@@ -113,12 +113,25 @@ function pruebaCorreo() {
 
 function ss_() { return SpreadsheetApp.openById(P_('SHEET_ID')); }
 
+/* Lo que se guarda en la hoja entra como texto tal cual, nunca como fórmula (igual que en Hola). Toda fila se escribe con
+   agregarFila_ o ponerFilas_ y una celda suelta con setValue(celda_(x)). Lo cuida .github/hoja-segura.js. */
+function textoHoja_(v) { var t = String(v == null ? '' : v); return /^[\s]*[=+\-@']/.test(t) ? "'" + t : t; }
+/* Texto que siempre lleva su «'» delante, empiece como empiece: la hoja se lo queda y al leer sale tal cual. */
+function comoTexto_(v) { v = String(v == null ? '' : v); return v ? { texto: v } : ''; }
+function celda_(v) {
+  if (typeof v === 'string') return textoHoja_(v);
+  if (v && typeof v === 'object' && typeof v.texto === 'string') return "'" + v.texto;
+  return v && typeof v === 'object' && Object.prototype.toString.call(v) !== '[object Date]' ? textoHoja_(JSON.stringify(v)) : v;
+}
+function agregarFila_(sh, fila) { sh.appendRow(fila.map(celda_)); }
+function ponerFilas_(rango, filas) { return rango.setValues(filas.map(function (f) { return f.map(celda_); })); }
+
 function hoja_(nombre) {
   var libro = ss_();
   var h = libro.getSheetByName(nombre);
   if (!h) {
     h = libro.insertSheet(nombre);
-    h.appendRow(HOJAS[nombre]);
+    agregarFila_(h, HOJAS[nombre]);
     h.setFrozenRows(1);
     h.getRange(1, 1, 1, HOJAS[nombre].length).setFontWeight('bold');
     formatoHoja_(h, nombre);
@@ -170,7 +183,9 @@ function doPost(e) {
     var __tras = trasladoEntregar_(p); if (__tras) return __tras;   // traslado a Workspace: solo a alma@ (apps-script/traslado.js)
     var __diag = accesosDiag_(p) || cupoDiag_(p) || loginSecretoDiag_(p); if (__diag) return __diag;   // fase 1b: resumen de accesos (robot)
     var __ses = sesionDe_(p); registrarAcceso_(p.action, __ses ? true : esRobot_(p) ? 'r' : false);
-    var __bloq = (!__ses && firmaExterna_(p)) ? null : exigirSesion_(p.action, !!__ses, p, ['ping', 'enlace']); if (__bloq) return __bloq;   // fase 1c: solo bloquea con SESION_EXIGIR = 1
+    /* Siempre con sesión comprobada, la llave del robot o el enlace de quien firma (firmaExterna_); «ping» y «enlace» son
+       públicas. No depende de SESION_EXIGIR. */
+    if (!__ses && ['ping', 'enlace'].indexOf(p.action) < 0 && !esRobot_(p) && !firmaExterna_(p)) { registrarAcceso_('⛔ ' + p.action, false); return json_({ ok: false, error: 'session' }); }
   /* Enlaces cortos (#488 T4, enlaces.js): «enlace» es pública (la usa 404.html, sin TOKEN) y «acortar» pide sesión o la
      llave del robot (el Hub). Las dos antes del TOKEN y del candado del script. */
   if (p.action === 'enlace') return json_(abrirEnlace_(p.codigo));
@@ -192,8 +207,8 @@ function doPost(e) {
       case 'borrarDoc':       return json_(borrarDoc_(p.id));
       case 'enviarCorreo':    return json_(enviarCorreo_(p));
       case 'archivarPDF':     return json_(archivarPDF_(p));
-      case 'permisos':        return json_(permisos_(p));
-      case 'firmaGuardada':   return json_(firmaGuardada_(p));
+      case 'permisos':        return json_(permisos_(p, __ses));
+      case 'firmaGuardada':   return json_(firmaGuardada_(p, __ses));
       case 'programarCorreo': return json_(programarCorreo_(p));
       case 'cancelarProgramado': return json_(cancelarProgramado_(p.docId));
       case 'propiedades':     return json_(propiedades_());
@@ -211,9 +226,10 @@ function doPost(e) {
    · getDoc de ese documento (el id del enlace es la llave);
    · guardarDoc si lo ÚNICO nuevo es su firma (firmaNueva_);
    · justo después de firmar: upsertContrato de ese folio y la copia firmada a sus firmantes. */
+var ID_DOC_ = /^d[0-9a-z]{6,}$/;
 function firmaExterna_(p) {
   var a = String((p && p.action) || ''), c = CacheService.getScriptCache();
-  if (a === 'getDoc') return /^d[0-9a-z]{6,}$/.test(String(p.id || ''));
+  if (a === 'getDoc') return ID_DOC_.test(String(p.id || ''));
   if (a === 'guardarDoc') {
     var b = p.doc || {}, ant = b.id ? getDoc_(String(b.id)) : null;
     if (!firmaNueva_(ant, b)) return false;
@@ -226,7 +242,7 @@ function firmaExterna_(p) {
   }
   /* firmar: solo la firma de un firmante de la otra parte (nunca la de Spacio AM). */
   if (a === 'firmar') {
-    if (p.parte === 'spacio' || !/^d[0-9a-z]{6,}$/.test(String(p.id || ''))) return false;
+    if (p.parte === 'spacio' || !ID_DOC_.test(String(p.id || ''))) return false;
     var dd = getDoc_(String(p.id));
     if (!dd) return false;
     var prueba = aplicarFirma_(JSON.parse(JSON.stringify(dd)), p);
@@ -281,18 +297,16 @@ function canon_(v) {
   return JSON.stringify(v);
 }
 
-/** GET con JSONP: lo usa el enlace de firma en un dispositivo nuevo. */
+/** GET (con JSONP si se pide): solo «ping» y el documento de un enlace de firma, con su id. Lo demás va por doPost, con sesión. */
 function doGet(e) {
   var q = (e && e.parameter) || {};
   var cb = q.callback;
   var salida;
   try {
     if (!auth_(q))                        salida = { ok: false, error: 'token' };
-    else if (q.action === 'getDoc')       salida = { ok: true, doc: getDoc_(q.id) };
-    else if (q.action === 'listarDocs')   salida = { ok: true, docs: listarDocs_() };
-    else if (q.action === 'permisos')     salida = permisos_({ modo: 'leer' });
-    else if (q.action === 'firmaGuardada')salida = firmaGuardada_({ modo: 'leer', correo: q.correo });
-    else                                  salida = { ok: true, alive: true };
+    else if (q.action === 'getDoc')       salida = ID_DOC_.test(String(q.id || '')) ? { ok: true, doc: getDoc_(q.id) } : { ok: false, error: 'no_encontrado' };
+    else if (!q.action || q.action === 'ping') salida = { ok: true, alive: true };
+    else                                  salida = { ok: false, error: 'session' };
   } catch (err) {
     salida = { ok: false, error: String(err) };
   }
@@ -308,8 +322,8 @@ function upsertContrato_(p) {
 
   var hc = hoja_('CONTRATOS');
   var r = buscarFila_(hc, 1, folio);
-  if (r) hc.getRange(r, 1, 1, fila.length).setValues([fila]);
-  else   hc.appendRow(fila);
+  if (r) ponerFilas_(hc.getRange(r, 1, 1, fila.length), [fila]);
+  else   agregarFila_(hc, fila);
 
   var hf = hoja_('FIRMAS');
   if (hf.getLastRow() > 1) {
@@ -318,7 +332,7 @@ function upsertContrato_(p) {
       if (String(vals[i][0]) === String(folio)) hf.deleteRow(i + 2);
     }
   }
-  (p.firmas || []).forEach(function (f) { hf.appendRow(f); });
+  (p.firmas || []).forEach(function (f) { agregarFila_(hf, f); });
 
   return { ok: true, folio: folio };
 }
@@ -331,6 +345,9 @@ function upsertContrato_(p) {
  * reparte en trozos de 45,000 caracteres a lo ancho de la fila
  * (columnas 5, 6, 7…) y se vuelve a unir al leer. Las filas viejas
  * escritas en una sola celda se siguen leyendo igual.
+ * Cada trozo se escribe con comoTexto_: la hoja lo guarda como texto, sin
+ * cambiarle nada, y se lee igual que siempre (también con el código de antes).
+ * unirTrozos_ lee además un registro cuyos trozos empiecen con «~».
  */
 
 var REG_COL = 5;        /* primera columna del registro */
@@ -342,11 +359,15 @@ function trozos_(txt) {
   for (var i = 0; i < txt.length; i += REG_TROZO) out.push(txt.substring(i, i + REG_TROZO));
   return out.length ? out : [''];
 }
+function unirTrozos_(celdas) {
+  if (String(celdas[0]).charAt(0) !== '~') return celdas.join('');
+  return celdas.map(function (c) { return String(c).replace(/^~/, ''); }).join('');
+}
 
 function leerRegistro_(h, r) {
   var ancho = h.getMaxColumns() - REG_COL + 1;
   if (ancho < 1) return '';
-  return h.getRange(r, REG_COL, 1, ancho).getValues()[0].join('');
+  return unirTrozos_(h.getRange(r, REG_COL, 1, ancho).getValues()[0]);
 }
 
 /* El servidor manda y nunca pierde datos por lo que el cliente NO mandó:
@@ -396,15 +417,15 @@ function escribirDoc_(d) {
   if (h.getMaxColumns() < necesarias) h.insertColumnsAfter(h.getMaxColumns(), necesarias - h.getMaxColumns());
 
   var r = buscarFila_(h, 1, d.id);
-  if (!r) { h.appendRow([d.id]); r = h.getLastRow(); }
+  if (!r) { agregarFila_(h, [d.id]); r = h.getLastRow(); }
 
   /* La fila se escribe completa y se limpian los trozos que sobran de
      una versión anterior más larga. */
   var ancho = h.getMaxColumns();
   var fila = new Array(ancho);
   fila[0] = d.id; fila[1] = d.folio || ''; fila[2] = new Date(); fila[3] = d.estado || '';
-  for (var i = 0; i < ancho - (REG_COL - 1); i++) fila[REG_COL - 1 + i] = partes[i] || '';
-  h.getRange(r, 1, 1, ancho).setValues([fila]);
+  for (var i = 0; i < ancho - (REG_COL - 1); i++) fila[REG_COL - 1 + i] = comoTexto_(partes[i]);
+  ponerFilas_(h.getRange(r, 1, 1, ancho), [fila]);
   SpreadsheetApp.flush();
 
   /* Confirmación real: se relee la fila y se compara. Un ok de este
@@ -515,7 +536,7 @@ function listarDocs_() {
   if (h.getLastRow() < 2) return [];
   var filas = h.getRange(2, REG_COL, h.getLastRow() - 1, h.getMaxColumns() - REG_COL + 1).getValues();
   return filas
-    .map(function (r) { try { return JSON.parse(r.join('')); } catch (e) { return null; } })
+    .map(function (r) { try { return JSON.parse(unirTrozos_(r)); } catch (e) { return null; } })
     .filter(function (d) { return d; });
 }
 
@@ -587,7 +608,17 @@ function archivarPDF_(p) {
 
 /* ─── Permisos ───────────────────────────────────────────────── */
 
-function permisos_(p) {
+/* El administrador principal de los contratos: el dueño de la hoja (OWNER) o el de Grow, la app que los lleva en el login.
+   El rol en otra app no cuenta. */
+function esPrincipal_(ses) {
+  if (!ses) return false;
+  return correoDe_(ses) === String(P_('OWNER') || '').trim().toLowerCase() || (ses.apps || {}).grow === 'admin_principal';
+}
+function correoDe_(ses) { return String((ses && ses.email) || '-').trim().toLowerCase(); }
+
+/* Leer: con sesión. Guardar: solo el administrador principal, igual que en la pantalla de Setup. */
+function permisos_(p, ses) {
+  if (p.modo === 'guardar' && !esPrincipal_(ses)) return { ok: false, error: 'solo_administrador' };
   var h = hoja_('PERMISOS');
   var owner = String(P_('OWNER')).toLowerCase();
 
@@ -601,8 +632,8 @@ function permisos_(p) {
       return { ok: true, quitado: correo };
     }
     var fila = [correo, p.generar ? 'Sí' : 'No', p.firmar ? 'Sí' : 'No', p.admin ? 'Sí' : 'No', new Date()];
-    if (r) h.getRange(r, 1, 1, fila.length).setValues([fila]);
-    else   h.appendRow(fila);
+    if (r) ponerFilas_(h.getRange(r, 1, 1, fila.length), [fila]);
+    else   agregarFila_(h, fila);
     return { ok: true, correo: correo };
   }
 
@@ -623,16 +654,20 @@ function permisos_(p) {
 
 /* ─── Firmas guardadas por usuario ───────────────────────────── */
 
-function firmaGuardada_(p) {
+/* Cada quien lee, guarda y borra solo la suya: el correo sale de la sesión. */
+function firmaGuardada_(p, ses) {
+  if (!ses || !ses.email) return { ok: false, error: 'session' };
+  var correo = correoDe_(ses), pedido = String(p.correo || '').trim().toLowerCase();
+  if (pedido && pedido !== correo) return { ok: false, error: 'solo_la_tuya' };
   var h = hoja_('FIRMAS_GUARDADAS');
-  var correo = String(p.correo || '').trim().toLowerCase();
 
   if (p.modo === 'guardar') {
-    if (!correo || !p.img) return { ok: false, error: 'faltan_datos' };
+    if (!p.img) return { ok: false, error: 'faltan_datos' };
+    if (!/^data:image\//.test(String(p.img))) return { ok: false, error: 'firma_invalida' };
     var r = buscarFila_(h, 1, correo);
     var fila = [correo, p.nombre || '', new Date(), p.img];
-    if (r) h.getRange(r, 1, 1, fila.length).setValues([fila]);
-    else   h.appendRow(fila);
+    if (r) ponerFilas_(h.getRange(r, 1, 1, fila.length), [fila]);
+    else   agregarFila_(h, fila);
     return { ok: true, correo: correo };
   }
   if (p.modo === 'borrar') {
@@ -640,19 +675,10 @@ function firmaGuardada_(p) {
     if (rb) h.deleteRow(rb);
     return { ok: true, borrado: !!rb };
   }
-  if (correo) {
-    var rl = buscarFila_(h, 1, correo);
-    if (!rl) return { ok: true, firma: null };
-    var v = h.getRange(rl, 1, 1, 4).getValues()[0];
-    return { ok: true, firma: { email: v[0], nombre: v[1], img: v[3] } };
-  }
-  var todas = {};
-  if (h.getLastRow() > 1) {
-    h.getRange(2, 1, h.getLastRow() - 1, 4).getValues().forEach(function (v) {
-      if (v[0]) todas[String(v[0]).toLowerCase()] = { email: v[0], nombre: v[1], img: v[3] };
-    });
-  }
-  return { ok: true, firmas: todas };
+  var rl = buscarFila_(h, 1, correo);
+  if (!rl) return { ok: true, firma: null };
+  var v = h.getRange(rl, 1, 1, 4).getValues()[0];
+  return { ok: true, firma: { email: v[0], nombre: v[1], img: v[3] } };
 }
 
 
@@ -678,16 +704,19 @@ function programarCorreo_(p) {
 
   cancelarProgramado_(p.docId);   /* reprogramar reemplaza, no duplica */
   var h = hoja_('PROGRAMADOS');
-  var ids = [];
+  var ids = [], bien = true;
   p.envios.forEach(function (env, i) {
-    var partes = trozos_(JSON.stringify(env));
+    var txt = JSON.stringify(env), partes = trozos_(txt);
     var necesarias = PROG_COL - 1 + partes.length;
     if (h.getMaxColumns() < necesarias) h.insertColumnsAfter(h.getMaxColumns(), necesarias - h.getMaxColumns());
     var id = p.docId + '_' + Date.now() + '_' + i;
-    h.appendRow([id, p.docId, p.folio || '', env.to, p.etiqueta || '', cuando.toISOString(), 'pendiente', '', ''].concat(partes));
+    agregarFila_(h, [id, p.docId, p.folio || '', env.to, p.etiqueta || '', cuando.toISOString(), 'pendiente', '', ''].concat(partes.map(comoTexto_)));
+    SpreadsheetApp.flush();
+    /* Igual que en escribirDoc_: se relee y se compara. Si no quedó idéntico, no sale ninguno y se dice. */
+    if (unirTrozos_(h.getRange(h.getLastRow(), PROG_COL, 1, partes.length).getValues()[0]) !== txt) bien = false;
     ids.push(id);
   });
-  SpreadsheetApp.flush();
+  if (!bien) { cancelarProgramado_(p.docId); return { ok: false, error: 'no_verificado' }; }
   return { ok: true, ids: ids, sale: cuando.toISOString() };
 }
 
@@ -727,9 +756,9 @@ function enviarProgramados() {
       var doc = getDoc_(docId);
       if (doc && (doc.estado === 'cancelado' || doc.estado === 'anulado')) { h.getRange(r, 7).setValue('cancelado'); return; }
       var res;
-      try { res = enviarCorreo_(JSON.parse(f.slice(PROG_COL - 1).join(''))); }
+      try { res = enviarCorreo_(JSON.parse(unirTrozos_(f.slice(PROG_COL - 1)))); }
       catch (e) { res = { ok: false, error: String(e) }; }
-      h.getRange(r, 7, 1, 3).setValues([[res.ok ? 'enviado' : 'error', res.ok ? new Date() : '', res.ok ? '' : res.error]]);
+      ponerFilas_(h.getRange(r, 7, 1, 3), [[res.ok ? 'enviado' : 'error', res.ok ? new Date() : '', res.ok ? '' : res.error]]);
       (porDoc[docId] = porDoc[docId] || { ok: [], mal: [], err: '' });
       if (res.ok) porDoc[docId].ok.push(f[3]); else { porDoc[docId].mal.push(f[3]); porDoc[docId].err = res.error; }
     });
