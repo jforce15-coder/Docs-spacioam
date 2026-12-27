@@ -221,7 +221,8 @@ function doPost(e) {
 
 /* ─── Quién ve y quién cambia cada documento ─────────────────── *
    Con sesión, según el papel (capacidades_):
-   · ver: el administrador principal de los contratos, el secundario de Grow y quien tenga un permiso en la hoja PERMISOS;
+   · ver todos: el administrador principal de los contratos y quien tenga un permiso en la hoja PERMISOS (el secundario de
+     Grow va sin contratos, como dice el catálogo del login);
    · crear, cambiar, enviar y archivar: el principal o quien tenga un permiso. Firmar por Spacio AM y borrar piden el suyo;
    · los administradores de Epi: solo los adelantos, que nacen allá. El principal de Mi lee los que llevan una propiedad (los sincroniza);
    · los demás: los documentos que crearon o que llevan su correo, firmar, y pedir su propio adelanto.
@@ -231,7 +232,7 @@ function capacidades_(ses) {
   var apps = (ses && ses.apps) || {}, todo = esPrincipal_(ses), f = (!todo && ses && leerPermisos_()[correoDe_(ses)]) || {};
   var c = { generar: todo || !!f.generar, firmar: todo || !!f.firmar, admin: todo || !!f.admin };
   c.editar = c.generar || c.firmar || c.admin;
-  c.ver = c.editar || apps.grow === 'admin_secundario';
+  c.ver = c.editar;
   c.epi = apps.epi === 'admin_principal' || apps.epi === 'admin_secundario';
   c.mi = apps.mi === 'admin_principal';
   if (ses) ses.caps_ = c;   // una sola lectura de la hoja por pedido
