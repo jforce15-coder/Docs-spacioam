@@ -163,9 +163,6 @@ function jsonp_(cb, obj) {
     .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
-/* Sin la propiedad TOKEN se rechaza todo (no hay valor por defecto). */
-function auth_(p) { var t = P_('TOKEN'); return !!t && String((p && p.token) || '') === String(t); }
-
 function buscarFila_(h, col, valor) {
   if (h.getLastRow() < 2) return 0;
   var vals = h.getRange(2, col, h.getLastRow() - 1, 1).getValues();
@@ -186,24 +183,26 @@ function doPost(e) {
     /* Siempre con sesión comprobada, la llave del robot o el enlace de quien firma (firmaExterna_); «ping» y «enlace» son
        públicas. No depende de SESION_EXIGIR. */
     if (!__ses && ['ping', 'enlace'].indexOf(p.action) < 0 && !esRobot_(p) && !firmaExterna_(p)) { registrarAcceso_('⛔ ' + p.action, false); return json_({ ok: false, error: 'session' }); }
-  /* Enlaces cortos (#488 T4, enlaces.js): «enlace» es pública (la usa 404.html, sin TOKEN) y «acortar» pide sesión o la
-     llave del robot (el Hub). Las dos antes del TOKEN y del candado del script. */
+  /* Enlaces cortos (#488 T4, enlaces.js): «enlace» es pública (la usa 404.html) y «acortar» pide sesión o la
+     llave del robot (el Hub). Las dos antes del candado del script. */
   if (p.action === 'enlace') return json_(abrirEnlace_(p.codigo));
   if (p.action === 'acortar') return json_(acortarEnlace_(p, __ses));
-  if (!auth_(p)) return json_({ ok: false, error: 'token' });
+  /* El «token» que mandan las páginas ya no cuenta: decide la sesión, la llave del robot o el enlace de quien firma (arriba). */
 
   var lock = LockService.getScriptLock();
   try {
-    lock.waitLock(20000);
+    lock.waitLock(20000);   // el permiso se revisa con el candado puesto: lo que comprueba (un folio libre, el tope del día) sigue igual al guardar
+    var __pase = __ses ? permitido_(p, __ses) : true;
+    if (__pase !== true) { registrarAcceso_('⛔ permiso ' + p.action, true); return json_({ ok: false, error: __pase || 'sin_permiso' }); }
     switch (p.action) {
       case 'ping':            return json_({ ok: true, alive: true });
       case 'upsertContrato':  return json_(upsertContrato_(p));
-      case 'guardarDoc':      return json_(guardarDoc_(p));
-      case 'crearDoc':        return json_(crearDoc_(p));
-      case 'cambiarDoc':      return json_(cambiarDoc_(p));
-      case 'firmar':          return json_(firmarDoc_(p));
-      case 'listarDocs':      return json_({ ok: true, docs: listarDocs_() });
-      case 'getDoc':          return json_({ ok: true, doc: getDoc_(p.id) });
+      case 'guardarDoc':      return json_(guardarDoc_(p, __ses));
+      case 'crearDoc':        return json_(paraQuien_(crearDoc_(p, __ses), p, __ses));
+      case 'cambiarDoc':      return json_(paraQuien_(cambiarDoc_(p), p, __ses));
+      case 'firmar':          return json_(paraQuien_(firmarDoc_(p, __ses), p, __ses));
+      case 'listarDocs':      return json_(listarPara_(p, __ses));
+      case 'getDoc':          return json_(paraQuien_({ ok: true, doc: getDoc_(p.id) }, p, __ses));
       case 'borrarDoc':       return json_(borrarDoc_(p.id));
       case 'enviarCorreo':    return json_(enviarCorreo_(p));
       case 'archivarPDF':     return json_(archivarPDF_(p));
@@ -221,24 +220,137 @@ function doPost(e) {
   }
 }
 
+/* ─── Quién ve y quién cambia cada documento ─────────────────── *
+   Con sesión, según el papel (capacidades_):
+   · ver todos: el administrador principal de los contratos y quien tenga un permiso en la hoja PERMISOS (el secundario de
+     Grow va sin contratos, como dice el catálogo del login);
+   · crear, cambiar, enviar y archivar: el principal o quien tenga un permiso. Firmar por Spacio AM y borrar piden el suyo;
+   · los administradores de Epi: solo los adelantos, que nacen allá: crearlos, cancelarlos y mandar su correo a quien los firma. El principal de Mi lee los que llevan una propiedad (los sincroniza);
+   · los demás: los documentos que crearon o que llevan su correo, firmar, y pedir su propio adelanto si tienen papel en Epi
+     (y cancelarlo mientras no esté firmado).
+   Un documento que ya existe conserva su folio, su tipo, sus firmantes y sus firmas, lo guarde quien lo guarde (fusionar_).
+   La llave del robot (el Hub) ve todo. Quien firma sin cuenta sigue en firmaExterna_. */
+function capacidades_(ses) {
+  if (ses && ses.caps_) return ses.caps_;
+  var apps = (ses && ses.apps) || {}, todo = esPrincipal_(ses), f = (!todo && ses && leerPermisos_()[correoDe_(ses)]) || {};
+  var c = { generar: todo || !!f.generar, firmar: todo || !!f.firmar, admin: todo || !!f.admin };
+  c.editar = c.generar || c.firmar || c.admin;
+  c.ver = c.editar;
+  c.epi = apps.epi === 'admin_principal' || apps.epi === 'admin_secundario';
+  c.enEpi = !!apps.epi;
+  c.mi = apps.mi === 'admin_principal';
+  if (ses) ses.caps_ = c;   // una sola lectura de la hoja por pedido
+  return c;
+}
+function correosDoc_(d) { return (d.firmantes || []).map(function (f) { return String((f && f.email) || '').trim().toLowerCase(); }).filter(Boolean); }
+function esAdelanto_(d) { return !!d && d.tipo === 'emp_adelanto'; }
+function alcanza_(d, c, correo) {
+  return c.ver || (c.epi && esAdelanto_(d)) || (c.mi && (String(d.tipo || '').indexOf('cohosting') === 0 || !!(d.propiedad || d.propiedadId || (d.data && (d.data.propiedadNombre || d.data.propiedadId))))) ||
+    correosDoc_(d).concat([d.creadoPor, d.firmanteEmail, d.contraparteEmail].map(function (x) { return String(x || '').trim().toLowerCase(); })).indexOf(correo) >= 0;
+}
+function listarPara_(p, ses) {
+  var docs = listarDocs_();
+  if (!ses) return { ok: true, docs: docs };   // aquí solo llega sin sesión la llave del robot
+  var c = capacidades_(ses), correo = correoDe_(ses);
+  return { ok: true, parcial: !c.ver, yo: { correo: correo, ver: c.ver, generar: c.generar, firmar: c.firmar, admin: c.admin },
+    docs: c.ver ? docs : docs.filter(function (d) { return alcanza_(d, c, correo); }) };
+}
+/* La respuesta con un documento: completo para quien lo alcanza; a los demás, lo que usa la pantalla de firma. */
+function paraQuien_(r, p, ses) {
+  if (!r || !r.doc || (!ses && esRobot_(p)) || (ses && alcanza_(r.doc, capacidades_(ses), correoDe_(ses)))) return r;
+  r.doc = recortar_(r.doc);
+  return r;
+}
+var CAMPOS_FIRMA_ = ['id', 'folio', 'tipo', 'tipoLabel', 'categoria', 'nombre', 'soloFirmante', 'soloSpacio', 'firmantes', 'firmanteNombre',
+  'firmanteEmail', 'contraparteNombre', 'contraparteEmail', 'proyectoNombre', 'propiedad', 'origen', 'data', 'custom', 'edits', 'creado', 'enviado',
+  'visto', 'estado', 'motivo', 'firmaSpacio', 'firmaFirmante', 'certificado', 'firmasCompactas'];
+function recortar_(d) {
+  if (!d) return d;
+  var out = {};
+  CAMPOS_FIRMA_.forEach(function (k) { if (d[k] !== undefined) out[k] = d[k]; });
+  return out;
+}
+/* Las firmas, con su imagen, que trae el documento d y la hoja (ant) no tiene. Sin imagen no es una firma. */
+function firmasNuevas_(ant, d) {
+  var out = [], falta = {}, lista = function (x) { return Array.isArray(x && x.firmantes) ? x.firmantes : []; };
+  if (d.firmaSpacio && d.firmaSpacio.img && !(ant && ant.firmaSpacio)) out.push({ parte: 'spacio', firma: d.firmaSpacio });
+  lista(ant || d).forEach(function (f) { if (f && (!ant || !f.firma)) falta[f.id] = String(f.email || '').trim().toLowerCase(); });
+  lista(d).forEach(function (f) {
+    if (f && f.firma && f.firma.img && falta[f.id] !== undefined) out.push({ firmanteId: f.id, email: falta[f.id], firma: f.firma });
+  });
+  return out;
+}
+/* true si puede; si no, false o el motivo. */
+function permitido_(p, ses) {
+  var a = String(p.action || '');
+  if (['upsertContrato', 'guardarDoc', 'crearDoc', 'cambiarDoc', 'firmar', 'borrarDoc', 'enviarCorreo', 'archivarPDF', 'programarCorreo', 'cancelarProgramado'].indexOf(a) < 0) return true;   // las lecturas, permisos y la firma guardada se limitan solas
+  var c = capacidades_(ses), yo = correoDe_(ses);
+  if (a === 'borrarDoc') return c.admin;
+  if (a === 'firmar' && p.parte === 'spacio') return c.firmar || c.admin;
+  if (a === 'guardarDoc' || a === 'crearDoc') {
+    var d = p.doc || {}, ant = d.id ? getDoc_(String(d.id)) : null, nuevas = firmasNuevas_(ant, d), una = nuevas[0];
+    /* Con guardarDoc entra, como mucho, una firma nueva: la de Spacio AM con su permiso o la propia. */
+    var vale = nuevas.length <= 1 && (!una || (una.parte === 'spacio' ? c.firmar || c.admin : !!ant && una.email === yo));
+    if (c.editar) return vale;
+    if (ant) return a === 'guardarDoc' && !!una && vale && firmaExterna_(p);
+    return adelantoNuevo_(p, c, yo);
+  }
+  if (c.editar || firmaExterna_(p)) return true;
+  if (a === 'cambiarDoc') {   // cancelar un adelanto sin firmar: un administrador de Epi, o quien lo pidió
+    var x = getDoc_(String(p.id || '')), cb = p.cambios || {};
+    return esAdelanto_(x) && (c.epi || (c.enEpi && String(x.creadoPor || '') === yo)) && x.estado !== 'firmado' && cb.estado === 'cancelado' && Object.keys(cb).every(function (k) { return k === 'estado' || k === 'motivo'; });
+  }
+  if (!c.epi) return false;
+  if (a === 'upsertContrato') return esAdelanto_(docDeFolio_(p));
+  if (a === 'enviarCorreo') {   // solo a quien firma ese adelanto
+    var e = getDoc_(String(p.docId || '')), to = correos_(p.to);
+    if (!esAdelanto_(e) || !to.length || clave_(correosDoc_(e)) !== clave_(to)) return false;
+    var pueden = to.concat([String(e.contraparteEmail || '').trim().toLowerCase()]);
+    return correos_(p.bcc).every(function (m) { return pueden.indexOf(m) >= 0; });
+  }
+  return false;
+}
+/* Un adelanto nuevo: el propio, o el de cualquiera si lo hace un administrador de Epi. El servidor arma el documento con lo que
+   sí decide la página (la persona, el contrato y su texto); el estado, las fechas y el historial los pone él. */
+var FOLIO_ADELANTO_ = /^SAM-E[0-9A-Z]{6,12}$/;
+var ADELANTOS_DIA_ = { propio: 10, epi: 60 };   // por persona, cada día de Guatemala
+function adelantoNuevo_(p, c, correo) {
+  var d = p.doc || {}, fs = Array.isArray(d.firmantes) ? d.firmantes : [], quien = correosDoc_({ firmantes: fs });
+  var dueno = String(P_('OWNER') || '').trim().toLowerCase(), contra = String(d.contraparteEmail || '').trim().toLowerCase();
+  if (!c.enEpi || !esAdelanto_(d) || typeof d.id !== 'string' || !ID_DOC_.test(d.id) || typeof d.folio !== 'string' || !FOLIO_ADELANTO_.test(d.folio)) return false;
+  if (fs.length !== 1 || quien.length !== 1 || correos_(quien[0]).length !== 1 || (contra && contra !== dueno) || (!c.epi && quien[0] !== correo) || firmasNuevas_(null, d).length) return false;
+  if (buscarFila_(hoja_('DOCUMENTOS'), 2, d.folio) || buscarFila_(hoja_('CONTRATOS'), 1, d.folio)) return false;
+  var ahora = new Date().toISOString(), dia = function (t) { var x = new Date(t); return isNaN(x.getTime()) ? '' : new Date(x.getTime() - 216e5).toISOString().slice(0, 10); };
+  var hoy = listarDocs_().filter(function (x) { return esAdelanto_(x) && String(x.creadoPor || '') === correo && dia(x.creado) === dia(ahora); }).length;
+  if (hoy >= (c.epi ? ADELANTOS_DIA_.epi : ADELANTOS_DIA_.propio)) return 'tope_dia';
+  var nombre = String(fs[0].nombre || '').slice(0, 120);
+  p.doc = { id: d.id, folio: d.folio, tipo: 'emp_adelanto', tipoLabel: 'Solicitud y recibo de adelanto de pago', categoria: 'Empleados', nombre: '', soloFirmante: true, soloSpacio: false,
+    firmantes: [{ id: 'f1', nombre: nombre, email: quien[0], firma: null }], firmanteNombre: nombre, firmanteEmail: quien[0],
+    contraparteNombre: String(d.contraparteNombre || '').slice(0, 120), contraparteEmail: dueno, proyectoId: '', proyectoNombre: '', propiedad: '', propiedadId: '',
+    data: d.data || {}, custom: null, edits: d.edits || {}, mensaje: '', origen: 'epi', epiAdelantoId: String(d.epiAdelantoId || '').slice(0, 80),
+    creado: ahora, enviado: ahora, visto: null, programado: null, firmaSpacio: null, estado: 'enviado', certificado: null,
+    historial: [{ texto: 'Adelanto creado desde Epi para ' + quien[0], ts: ahora }] };
+  if (c.epi) return true;
+  var k = CacheService.getScriptCache();
+  k.put('firmaExt_' + d.folio, d.id, 900);
+  k.put('firmaCopia_' + clave_(quien), JSON.stringify(quien.concat([dueno])), 1800);
+  return true;
+}
+
 /* ─── Fase 1c · firmante de afuera (enlace ?firmar=<id>) ─────────
    Quien firma no tiene cuenta ni sesión. Sin ella solo pasa:
-   · getDoc de ese documento (el id del enlace es la llave);
-   · guardarDoc si lo ÚNICO nuevo es su firma (firmaNueva_);
-   · justo después de firmar: upsertContrato de ese folio y la copia firmada a sus firmantes. */
+   · getDoc de ese documento, con lo que usa la pantalla de firma (el id del enlace es la llave; recortar_);
+   · guardarDoc si lo ÚNICO nuevo es su firma (firmaNueva_): sigue como «firmar»;
+   · justo después de firmar: la fila de ese documento, que arma el servidor, y la copia firmada a sus firmantes. */
 var ID_DOC_ = /^d[0-9a-z]{6,}$/;
 function firmaExterna_(p) {
   var a = String((p && p.action) || ''), c = CacheService.getScriptCache();
   if (a === 'getDoc') return ID_DOC_.test(String(p.id || ''));
   if (a === 'guardarDoc') {
-    var b = p.doc || {}, ant = b.id ? getDoc_(String(b.id)) : null;
-    if (!firmaNueva_(ant, b)) return false;
-    c.put('firmaExt_' + b.folio, '1', 900);   // upsertContrato de este folio, los próximos 15 min
-    if (b.estado === 'firmado') {
-      var dest = (b.firmantes || []).map(function (f) { return String(f.email || '').trim().toLowerCase(); }).filter(Boolean);
-      c.put('firmaCopia_' + clave_(dest), JSON.stringify(dest.concat([String(b.contraparteEmail || '').trim().toLowerCase()])), 1800);
-    }
-    return true;
+    var b = p.doc || {}, ant = b.id ? getDoc_(String(b.id)) : null, una = ant ? firmasNuevas_(ant, b) : [];
+    if (una.length !== 1 || !firmaNueva_(ant, b)) return false;
+    /* Sigue como «firmar»: de esa página solo entra la firma; el estado, el certificado y el historial los pone el servidor. */
+    p.action = a = 'firmar'; p.id = ant.id; p.firmanteId = una[0].firmanteId; p.firma = una[0].firma; delete p.parte; delete p.doc;
   }
   /* firmar: solo la firma de un firmante de la otra parte (nunca la de Spacio AM). */
   if (a === 'firmar') {
@@ -247,8 +359,8 @@ function firmaExterna_(p) {
     if (!dd) return false;
     var prueba = aplicarFirma_(JSON.parse(JSON.stringify(dd)), p);
     if (!prueba.ok) return false;
-    c.put('firmaExt_' + dd.folio, '1', 900);
-    if (prueba.doc.estado === 'firmado') {
+    c.put('firmaExt_' + dd.folio, dd.id, 900);   // la fila de este documento, los próximos 15 min
+    if (!prueba.ya && prueba.doc.estado === 'firmado') {   // la copia sale una vez, con la firma que cierra el documento
       var dest2 = (prueba.doc.firmantes || []).map(function (f) { return String(f.email || '').trim().toLowerCase(); }).filter(Boolean);
       c.put('firmaCopia_' + clave_(dest2), JSON.stringify(dest2.concat([String(prueba.doc.contraparteEmail || '').trim().toLowerCase()])), 1800);
     }
@@ -267,8 +379,8 @@ function firmaExterna_(p) {
 }
 function correos_(s) { return String(s || '').split(/[,;\s]+/).map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean); }
 function clave_(lista) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, lista.slice().sort().join(','))).slice(0, 32); }
-/* b es a + firmas nuevas: mismos firmantes, ninguna firma existente cambia, al menos una nueva,
-   la de Spacio AM igual, el historial solo crece y el resto del documento idéntico. */
+/* b es a + firmas nuevas: mismos firmantes, ninguna firma existente cambia, al menos una nueva, la de Spacio AM igual y el
+   resto idéntico. Se compara lo que recibe quien firma: vale la página que se abrió con el documento completo y la de ahora. */
 function firmaNueva_(a, b) {
   if (!a || !b || a.id !== b.id) return false;
   var fa = a.firmantes || [], fb = b.firmantes || [], nuevas = 0;
@@ -279,12 +391,10 @@ function firmaNueva_(a, b) {
     else if (fb[i].firma) nuevas++;
   }
   if (!nuevas || canon_(a.firmaSpacio) !== canon_(b.firmaSpacio)) return false;
-  var ha = a.historial || [], hb = b.historial || [];
-  if (hb.length < ha.length || canon_(hb.slice(0, ha.length)) !== canon_(ha)) return false;
   var resto = function (d) {
-    var x = JSON.parse(JSON.stringify(d));
+    var x = JSON.parse(JSON.stringify(recortar_(d)));
     (x.firmantes || []).forEach(function (f) { delete f.firma; });
-    ['firmaFirmante', 'estado', 'certificado', 'historial'].forEach(function (k) { delete x[k]; });
+    ['firmaFirmante', 'estado', 'certificado', 'visto'].forEach(function (k) { delete x[k]; });
     return canon_(x);
   };
   return resto(a) === resto(b);
@@ -303,8 +413,7 @@ function doGet(e) {
   var cb = q.callback;
   var salida;
   try {
-    if (!auth_(q))                        salida = { ok: false, error: 'token' };
-    else if (q.action === 'getDoc')       salida = ID_DOC_.test(String(q.id || '')) ? { ok: true, doc: getDoc_(q.id) } : { ok: false, error: 'no_encontrado' };
+    if (q.action === 'getDoc')       salida = ID_DOC_.test(String(q.id || '')) ? { ok: true, doc: recortar_(getDoc_(q.id)) } : { ok: false, error: 'no_encontrado' };
     else if (!q.action || q.action === 'ping') salida = { ok: true, alive: true };
     else                                  salida = { ok: false, error: 'session' };
   } catch (err) {
@@ -319,6 +428,11 @@ function upsertContrato_(p) {
   var fila = p.contrato || [];
   var folio = fila[0];
   if (!folio) return { ok: false, error: 'sin_folio' };
+  /* Si el documento ya está en la hoja, sus filas salen de él, no de lo que manda la página. */
+  var doc = docDeFolio_(p);
+  if (doc) { p = filasDoc_(doc); fila = p.contrato; }
+  /* Una fila de FIRMAS de otro folio no entra, la mande quien la mande. */
+  if (!(p.firmas || []).every(function (f) { return Array.isArray(f) && String(f[0]) === String(folio); })) return { ok: false, error: 'folio_distinto' };
 
   var hc = hoja_('CONTRATOS');
   var r = buscarFila_(hc, 1, folio);
@@ -335,6 +449,36 @@ function upsertContrato_(p) {
   (p.firmas || []).forEach(function (f) { agregarFila_(hf, f); });
 
   return { ok: true, folio: folio };
+}
+
+/* El documento de una fila: el que se acaba de firmar o crear (caché) o el de ese folio. Si dos comparten folio, el de los mismos correos. */
+function docDeFolio_(p) {
+  var fila = p.contrato || [], folio = String(fila[0] || ''), id = folio && CacheService.getScriptCache().get('firmaExt_' + folio), d = id ? getDoc_(id) : null;
+  if (!folio || (d && String(d.folio) === folio)) return d;
+  if (!buscarFila_(hoja_('DOCUMENTOS'), 2, folio)) return null;
+  var varios = listarDocs_().filter(function (x) { return String(x.folio) === folio; });
+  return varios.filter(function (x) { return (x.firmantes || []).map(function (f) { return f.email; }).join(' · ') === String(fila[5] || ''); })[0] || varios[0] || null;
+}
+/* Las filas de CONTRATOS y FIRMAS de un documento, iguales a las que arma sheets-sync.js (hora de Guatemala). */
+var ESTADO_FILA_ = { borrador: 'Borrador', programado: 'Envío programado', enviado: 'Enviado a firma', visto: 'Visto por firmante', parcial: 'Firmado por 1 parte', firmado: 'Firmado', cancelado: 'Cancelado', anulado: 'Anulado' };
+var MESES_FILA_ = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+function filasDoc_(d) {
+  var gt = function (t) { var x = new Date(t || ''); return isNaN(x.getTime()) ? null : new Date(x.getTime() - 216e5); };
+  var dos = function (n) { return ('0' + n).slice(-2); };
+  var hora = function (t) { var x = gt(t); return x ? x.getUTCDate() + ' ' + MESES_FILA_[x.getUTCMonth()].slice(0, 3).toLowerCase() + ' ' + x.getUTCFullYear() + ', ' + dos(x.getUTCHours()) + ':' + dos(x.getUTCMinutes()) : '—'; };
+  var metodo = function (m) { return m === 'drawn' ? 'Trazada' : m === 'uploaded' ? 'Imagen' : 'Escrita'; };
+  var fs = d.firmantes || [], solo = soloFirmante_(d), sp = solo ? null : d.firmaSpacio, titulo = d.nombre || d.tipoLabel || 'Documento';
+  var hechas = fs.filter(function (f) { return f.firma; }), ultima = hechas.map(function (f) { return f.firma.ts; }).concat(sp ? [sp.ts] : []).sort().pop();
+  var cuando = gt(d.enviado || d.creado) || gt(new Date()), archivo = d.folio + ' — ' + titulo + ' — ' + String(d.firmanteNombre || 'Sin nombre').split(/\s+/).slice(0, 3).join(' ') + '.pdf';
+  var huella = hashDoc_(d.folio + d.tipo + JSON.stringify(d.data)).slice(0, 8) + '·' + hashDoc_(d.firmanteEmail || '').slice(0, 8);
+  var parte = function (n, nombre, correo, f, guardada) { return [d.folio, n, nombre || '', correo || '', f ? 'Firmado' : 'Pendiente', f ? hora(f.ts) : '—', f ? metodo(f.metodo) : '—', f ? f.ip || 'registrado al firmar' : '—', huella, guardada]; };
+  var filas = fs.map(function (f, i) { return parte('Firmante ' + (i + 1), f.nombre, f.email, f.firma, buscarFila_(hoja_('FIRMAS_GUARDADAS'), 1, String(f.email || '').toLowerCase()) ? 'Sí' : 'No'); });
+  if (!solo) filas.push(parte('Spacio AM', d.contraparteNombre, d.contraparteEmail, sp, 'Sí'));
+  return { firmas: filas, contrato: [d.folio, hora(d.enviado), d.categoria || '', titulo + (d.propiedad ? ' · ' + d.propiedad : ''),
+    fs.map(function (f) { return f.nombre; }).join(' · '), fs.map(function (f) { return f.email; }).join(' · '), solo ? '—' : d.contraparteNombre || '', ESTADO_FILA_[d.estado] || d.estado || '',
+    (hechas.length + (sp ? 1 : 0)) + ' de ' + (fs.length + (solo ? 0 : 1)), ultima ? hora(ultima) : '—', d.certificado || '—', d.estado === 'firmado' ? archivo : '—',
+    ['Contratos firmados', cuando.getUTCFullYear(), dos(cuando.getUTCMonth() + 1) + ' ' + MESES_FILA_[cuando.getUTCMonth()], d.categoria || ''].join(' / '),
+    d.motivo || '', d.proyectoNombre || '—', d.propiedad || '—', d.origen === 'grow' ? 'Grow' : 'Docs'] };
 }
 
 /* ─── Registro compartido de documentos ──────────────────────── *
@@ -373,7 +517,9 @@ function leerRegistro_(h, r) {
 /* El servidor manda y nunca pierde datos por lo que el cliente NO mandó:
    · un campo que no llega se conserva (p. ej. el DPI dentro de data);
    · dentro de data se conservan las llaves que no llegan;
-   · una firma que ya está en la hoja no se borra porque el cliente no la trae.
+   · lo que identifica al documento (folio, tipo, firmantes) y sus firmas salen siempre de la hoja. Una firma nueva entra
+     aparte, con aplicarFirma_. Si cambia el correo de quien firma, se cancela y se crea otro;
+   · con una firma puesta, el contrato (data, custom, edits) ya no cambia.
    Así un teléfono con una copia incompleta no puede borrar nada al guardar. */
 function fusionar_(viejo, nuevo) {
   if (!viejo) return nuevo;
@@ -388,22 +534,37 @@ function fusionar_(viejo, nuevo) {
       out.data = dt;
     } else out[k] = nuevo[k];
   }
-  var porId = {};
-  (viejo.firmantes || []).forEach(function (f) { if (f && f.id) porId[f.id] = f; });
-  out.firmantes = (out.firmantes || []).map(function (f) {
-    var v = f && porId[f.id];
-    return v && v.firma && !f.firma ? Object.assign({}, f, { firma: v.firma }) : f;
-  });
-  if (viejo.firmaSpacio && !out.firmaSpacio) out.firmaSpacio = viejo.firmaSpacio;
-  if (viejo.firmaFirmante && !out.firmaFirmante) out.firmaFirmante = viejo.firmaFirmante;
+  FIJOS_DOC_.concat(tieneFirma_(viejo) ? ['data', 'custom', 'edits'] : []).forEach(function (k) { if (viejo[k] === undefined) delete out[k]; else out[k] = viejo[k]; });
+  out.estado = estadoPedido_(viejo, nuevo.estado);
+  /* El historial solo crece. */
+  if ((out.historial || []).length < (viejo.historial || []).length) out.historial = viejo.historial;
   return out;
 }
+var FIJOS_DOC_ = ['id', 'folio', 'tipo', 'soloFirmante', 'soloSpacio', 'firmantes', 'firmanteNombre', 'firmanteEmail', 'contraparteNombre', 'contraparteEmail',
+  'firmaSpacio', 'firmaFirmante', 'certificado', 'creado', 'creadoPor'];
+function tieneFirma_(d) { return !!d.firmaSpacio || (d.firmantes || []).some(function (f) { return f && f.firma; }); }
+/* «Parcial» y «firmado» los pone aplicarFirma_, nadie más. Uno firmado solo se puede anular. */
+function estadoPedido_(d, pedido) {
+  if (['borrador', 'programado', 'enviado', 'visto', 'cancelado', 'anulado'].indexOf(pedido) < 0) return d.estado;
+  if (d.estado === 'firmado' || d.certificado) return pedido === 'anulado' ? pedido : d.estado;
+  if (pedido === 'cancelado' || pedido === 'anulado' || !tieneFirma_(d)) return pedido;
+  return 'parcial';
+}
 
-function guardarDoc_(p) {
+function guardarDoc_(p, ses) {
   var entrante = p.doc;
   if (!entrante || !entrante.id) return { ok: false, error: 'sin_doc' };
-  var d = fusionar_(getDoc_(String(entrante.id)), entrante);
-  return escribirDoc_(d);
+  var ya = getDoc_(String(entrante.id)), nuevas = firmasNuevas_(ya, entrante), d = ya ? fusionar_(ya, entrante) : docNuevo_(entrante, ses);
+  if (!d) return { ok: false, error: 'firma_aparte' };
+  if (ya && nuevas.length) {   // una como mucho, y con su permiso (permitido_)
+    var f = nuevas.length === 1 ? aplicarFirma_(d, nuevas[0]) : { ok: false, error: 'firma_aparte' };
+    if (!f.ok) return f;
+    d = f.doc;
+  }
+  var r = escribirDoc_(d);
+  /* Grow manda la fila y el documento a la vez: la fila queda como el documento, llegue cual llegue primero. */
+  if (r.ok && d.folio && buscarFila_(hoja_('CONTRATOS'), 1, d.folio)) upsertContrato_({ contrato: [d.folio, '', '', '', '', (d.firmantes || []).map(function (x) { return x.email; }).join(' · ')] });
+  return r;
 }
 
 /* Escribe el documento tal cual (ya fusionado o leído de la hoja). */
@@ -441,18 +602,36 @@ function escribirDoc_(d) {
  * que cambia y el servidor lo aplica sobre la fila de la hoja. Cada una
  * devuelve el documento como quedó, para que el teléfono lo muestre.     */
 
+/* Un documento nace sin firmas de la otra parte, y quién lo creó sale de la sesión. La de Spacio AM entra si quien lo crea
+   puede ponerla (permitido_). null si trae una firma que no puede entrar así. */
+function docNuevo_(d, ses) {
+  var f = firmasNuevas_(null, d), sp = f[0];
+  if (f.length > 1 || (sp && sp.parte !== 'spacio')) return null;
+  d.firmantes = (Array.isArray(d.firmantes) ? d.firmantes : []).filter(function (x) { return x && typeof x === 'object'; });
+  d.firmantes.forEach(function (x) { if (x.firma) x.firma = null; });
+  ['firmaSpacio', 'firmaFirmante', 'certificado', 'visto'].forEach(function (k) { if (d[k]) d[k] = null; });
+  delete d.creadoPor;
+  if (['visto', 'parcial', 'firmado'].indexOf(String(d.estado)) >= 0) d.estado = 'enviado';
+  if (ses && ses.email) d.creadoPor = correoDe_(ses);
+  if (!sp) return d;
+  var r = aplicarFirma_(d, sp);
+  return r.ok ? r.doc : null;
+}
+
 /* crearDoc: el documento nuevo. Si el id ya existe (reintento), no lo pisa. */
-function crearDoc_(p) {
+function crearDoc_(p, ses) {
   var d = p.doc;
   if (!d || !d.id || !d.folio) return { ok: false, error: 'sin_doc' };
   var ya = getDoc_(String(d.id));
   if (ya) return { ok: true, doc: ya, ya: true };
+  d = docNuevo_(d, ses);
+  if (!d) return { ok: false, error: 'firma_aparte' };
   var r = escribirDoc_(d);
   return r.ok ? { ok: true, doc: d } : r;
 }
 
 /* cambiarDoc: solo estos campos y notas nuevas al historial. Nunca toca
-   data, firmantes ni firmas. */
+   data, firmantes ni firmas, ni da por firmado (estadoPedido_). */
 var CAMPOS_CAMBIABLES = ['nombre', 'propiedad', 'propiedadId', 'estado', 'motivo', 'enviado', 'visto',
   'programado', 'correoFirma', 'mensaje', 'archivado', 'firmasCompactas'];
 function cambiarDoc_(p) {
@@ -461,7 +640,8 @@ function cambiarDoc_(p) {
   var cambios = p.cambios || {};
   CAMPOS_CAMBIABLES.forEach(function (k) {
     if (!Object.prototype.hasOwnProperty.call(cambios, k)) return;
-    if (cambios[k] === null) delete d[k]; else d[k] = cambios[k];
+    if (k === 'estado') d.estado = estadoPedido_(d, cambios.estado);
+    else if (cambios[k] === null) delete d[k]; else d[k] = cambios[k];
   });
   (p.historial || []).forEach(function (h) {
     if (!h || !h.texto) return;
@@ -474,11 +654,14 @@ function cambiarDoc_(p) {
 /* firmar: agrega SOLO la firma al documento de la hoja y calcula el estado
    (parcial o firmado, con su certificado). Si esa firma ya estaba, no hace
    nada y responde ok: así la bandeja de salida puede reintentar sin miedo. */
-function firmarDoc_(p) {
+function firmarDoc_(p, ses) {
   var d = getDoc_(String(p.id || ''));
   if (!d) return { ok: false, error: 'no_encontrado' };
   var r = aplicarFirma_(d, p);
   if (!r.ok || r.ya) return r;
+  /* Si la sesión abierta no era la de quien firma, queda dicho. */
+  var f = p.parte !== 'spacio' && ses && (r.doc.firmantes || []).filter(function (x) { return x.id === p.firmanteId; })[0];
+  if (f && String(f.email || '').trim().toLowerCase() !== correoDe_(ses)) r.doc.historial = r.doc.historial.concat([{ ts: new Date().toISOString(), texto: 'Esa firma llegó con la sesión de ' + correoDe_(ses) + ' abierta' }]);
   var w = escribirDoc_(r.doc);
   return w.ok ? { ok: true, doc: r.doc } : w;
 }
@@ -616,7 +799,7 @@ function esPrincipal_(ses) {
 }
 function correoDe_(ses) { return String((ses && ses.email) || '-').trim().toLowerCase(); }
 
-/* Leer: con sesión. Guardar: solo el administrador principal, igual que en la pantalla de Setup. */
+/* Guardar y leer los de todos: solo el administrador principal, igual que en la pantalla de Setup. Los demás leen los suyos. */
 function permisos_(p, ses) {
   if (p.modo === 'guardar' && !esPrincipal_(ses)) return { ok: false, error: 'solo_administrador' };
   var h = hoja_('PERMISOS');
@@ -637,7 +820,14 @@ function permisos_(p, ses) {
     return { ok: true, correo: correo };
   }
 
-  var out = {};
+  var todos = leerPermisos_();
+  if (esPrincipal_(ses)) return { ok: true, permisos: todos };
+  var mio = {}, yo = correoDe_(ses);
+  if (ses && todos[yo]) mio[yo] = todos[yo];
+  return { ok: true, permisos: mio };
+}
+function leerPermisos_() {
+  var h = hoja_('PERMISOS'), owner = String(P_('OWNER')).toLowerCase(), out = {};
   if (h.getLastRow() > 1) {
     h.getRange(2, 1, h.getLastRow() - 1, 4).getValues().forEach(function (r) {
       if (!r[0]) return;
@@ -649,7 +839,7 @@ function permisos_(p, ses) {
     });
   }
   out[owner] = { generar: true, firmar: true, admin: true };
-  return { ok: true, permisos: out };
+  return out;
 }
 
 /* ─── Firmas guardadas por usuario ───────────────────────────── */
@@ -702,35 +892,42 @@ function programarCorreo_(p) {
   if (isNaN(cuando.getTime())) return { ok: false, error: 'fecha_invalida' };
   try { asegurarActivador_(); } catch (e) { return { ok: false, error: 'sin_activador: ' + e }; }
 
-  cancelarProgramado_(p.docId);   /* reprogramar reemplaza, no duplica */
-  var h = hoja_('PROGRAMADOS');
-  var ids = [], bien = true;
-  p.envios.forEach(function (env, i) {
-    var txt = JSON.stringify(env), partes = trozos_(txt);
-    var necesarias = PROG_COL - 1 + partes.length;
-    if (h.getMaxColumns() < necesarias) h.insertColumnsAfter(h.getMaxColumns(), necesarias - h.getMaxColumns());
-    var id = p.docId + '_' + Date.now() + '_' + i;
-    agregarFila_(h, [id, p.docId, p.folio || '', env.to, p.etiqueta || '', cuando.toISOString(), 'pendiente', '', ''].concat(partes.map(comoTexto_)));
+  /* Reprogramar reemplaza, no duplica. Lo nuevo entra como «preparando» (el activador no lo toca), se relee, pasa a
+     «pendiente» y solo entonces se cancela lo anterior. Si algo falla en el camino, se cancela lo nuevo y lo anterior sigue. */
+  var h = hoja_('PROGRAMADOS'), ids = [], marca = Date.now(), primera = h.getLastRow() + 1;
+  try {
+    p.envios.forEach(function (env, i) {
+      var txt = JSON.stringify(env), partes = trozos_(txt);
+      var necesarias = PROG_COL - 1 + partes.length;
+      if (h.getMaxColumns() < necesarias) h.insertColumnsAfter(h.getMaxColumns(), necesarias - h.getMaxColumns());
+      var id = p.docId + '_' + marca + '_' + i;   // la misma marca para todo el envío: es su grupo
+      ids.push(id);
+      agregarFila_(h, [id, p.docId, p.folio || '', env.to, p.etiqueta || '', cuando.toISOString(), 'preparando', '', ''].concat(partes.map(comoTexto_)));
+      SpreadsheetApp.flush();
+      if (unirTrozos_(h.getRange(h.getLastRow(), PROG_COL, 1, partes.length).getValues()[0]) !== txt) throw new Error('no_verificado');
+    });
+    ponerFilas_(h.getRange(primera, 7, ids.length, 1), ids.map(function () { return ['pendiente']; }));
+    cambiarProgramados_(function (f, fila) { return fila < primera && String(f[1]) === String(p.docId) && porSalir_(f); });
     SpreadsheetApp.flush();
-    /* Igual que en escribirDoc_: se relee y se compara. Si no quedó idéntico, no sale ninguno y se dice. */
-    if (unirTrozos_(h.getRange(h.getLastRow(), PROG_COL, 1, partes.length).getValues()[0]) !== txt) bien = false;
-    ids.push(id);
-  });
-  if (!bien) { cancelarProgramado_(p.docId); return { ok: false, error: 'no_verificado' }; }
+  } catch (e) {
+    try { cambiarProgramados_(function (f, fila) { return fila >= primera; }); SpreadsheetApp.flush(); } catch (e2) { console.error('programarCorreo_: ' + e2); }
+    return { ok: false, error: String((e && e.message) || e) };
+  }
   return { ok: true, ids: ids, sale: cuando.toISOString() };
 }
 
+function porSalir_(f) { return f[6] === 'pendiente' || f[6] === 'preparando'; }
+/* Pasa a «cancelado» las filas de PROGRAMADOS que cumplan. Devuelve cuántas. */
+function cambiarProgramados_(cumple) {
+  var h = hoja_('PROGRAMADOS'), n = 0;
+  if (h.getLastRow() < 2) return 0;
+  h.getRange(2, 1, h.getLastRow() - 1, 7).getValues().forEach(function (f, i) {
+    if (cumple(f, i + 2)) { h.getRange(i + 2, 7).setValue('cancelado'); n++; }
+  });
+  return n;
+}
 function cancelarProgramado_(docId) {
-  var h = hoja_('PROGRAMADOS');
-  if (h.getLastRow() < 2) return { ok: true, cancelados: 0 };
-  var vals = h.getRange(2, 1, h.getLastRow() - 1, 7).getValues();
-  var n = 0;
-  for (var i = 0; i < vals.length; i++) {
-    if (String(vals[i][1]) === String(docId) && vals[i][6] === 'pendiente') {
-      h.getRange(i + 2, 7).setValue('cancelado'); n++;
-    }
-  }
-  return { ok: true, cancelados: n };
+  return { ok: true, cancelados: cambiarProgramados_(function (f) { return String(f[1]) === String(docId) && porSalir_(f); }) };
 }
 
 /** Lo corre el activador cada 5 minutos. */
@@ -750,7 +947,20 @@ function enviarProgramados() {
     var filas = h.getRange(2, 1, h.getLastRow() - 1, ancho).getValues();
     var ahora = new Date();
     var porDoc = {};
+    /* Cada envío es un grupo de filas (<doc>_<hora>_0, _1…). De un documento sale solo el grupo pendiente más nuevo; los otros se
+       cancelan. Lo que lleva más de 15 minutos «preparando» quedó a medias: pasa a error y no sale. */
+    var grupo = {}, ultimo = {};
     filas.forEach(function (f, i) {
+      var m = /_(\d{13})_(\d+)$/.exec(String(f[0])), doc = String(f[1]);
+      if (f[6] === 'preparando' && !(m && ahora.getTime() - Number(m[1]) < 9e5)) {
+        ponerFilas_(h.getRange(i + 2, 7, 1, 3), [['error', '', 'quedó a medias']]); f[6] = 'error';
+      }
+      if (!m || m[2] === '0') grupo[doc] = (grupo[doc] || 0) + 1;
+      f.grupo = grupo[doc] || 0;
+      if (f[6] === 'pendiente') ultimo[doc] = f.grupo;
+    });
+    filas.forEach(function (f, i) {
+      if (f[6] === 'pendiente' && f.grupo < ultimo[String(f[1])]) { h.getRange(i + 2, 7).setValue('cancelado'); return; }
       if (f[6] !== 'pendiente' || new Date(f[5]) > ahora) return;
       var r = i + 2, docId = String(f[1]);
       var doc = getDoc_(docId);

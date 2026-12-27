@@ -1,6 +1,6 @@
 /* Prueba con dobles de los enlaces cortos de Docs (Hub #488 · T4): apps-script/enlaces.js, pasando por doPost de
    Código.js y la sesión de sesion.js, sin Sheets, Gmail ni red.
-   1. «acortar» dos veces el mismo enlace da el mismo código (también sin la caché); 5 caracteres del alfabeto sin 0/o ni
+   1. «acortar» dos veces el mismo enlace da el mismo código (también sin la caché); 10 caracteres del alfabeto sin 0/o ni
       1/l/i, la celda va como texto y la hoja ENLACES se crea sola. Si el código sorteado ya existe, se sortea otro.
    2. «enlace» (pública, sin sesión ni TOKEN) con un código válido devuelve solo el enlace y suma un clic; uno raro o que no
       existe da error y nada más, y nunca crea la hoja.
@@ -15,8 +15,8 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = r
 const DIR = process.argv[2] || path.join(__dirname, '..', 'apps-script');
 const RAIZ = path.join(DIR, '..');
 let fallo = 0; const ok = (c, m) => { if (c) console.log('✓ ' + m); else { console.log('::error::' + m); fallo = 1; } };
-const ABC = '23456789abcdefghjkmnpqrstuvwxyz', CODIGO = /^[23456789abcdefghjkmnpqrstuvwxyz]{5}$/;
-const CORTO = /^https:\/\/docs\.spacioam\.com\/([23456789abcdefghjkmnpqrstuvwxyz]{5})$/;
+const ABC = '23456789abcdefghjkmnpqrstuvwxyz', CODIGO = /^[23456789abcdefghjkmnpqrstuvwxyz]{10}$/;
+const CORTO = /^https:\/\/docs\.spacioam\.com\/([23456789abcdefghjkmnpqrstuvwxyz]{10})$/;
 const CAB = ['codigo', 'url', 'app', 'creado', 'por', 'clics', 'ultimo'];
 const FIRMAR = 'https://docs.spacioam.com/index.html?firmar=dk7q2m9x4';
 const LLAVE = 'llave-del-robot-de-prueba', TOKEN = 'token-de-prueba';
@@ -66,7 +66,7 @@ function caja(o) {
     f => vm.runInContext(fs.readFileSync(path.join(DIR, f), 'utf8'), ctx, { filename: f }));
   // La llave del robot de esta prueba (la de verdad solo vive en las Propiedades del Hub) y una sesión de mentira.
   vm.runInContext("SES_ROBOT_HASH_ = '" + crypto.createHash('sha256').update(LLAVE).digest('hex') + "';", ctx);
-  ctx.sesionDe_ = b => (b && b.session === 'firmada' ? { email: 'equipo@ejemplo.com', nombre: 'Equipo' } : null);
+  ctx.sesionDe_ = b => (b && b.session === 'firmada' ? { email: 'equipo@ejemplo.com', nombre: 'Equipo', apps: { grow: 'admin_principal' } } : null);
   const api = body => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).getContent());
   return { ctx, hojas, cache, correos, props, api, filas: () => (hojas.ENLACES ? hojas.ENLACES.filas : null) };
 }
@@ -87,11 +87,11 @@ const SES = 'firmada';
   for (let i = 0; i < 200; i++) { const r = c.api({ action: 'acortar', url: FIRMAR + i, session: SES }); if (!r.ok || !CODIGO.test(r.codigo) || vistos.has(r.codigo)) bien = false; vistos.add(r.codigo); }
   ok(bien, '200 enlaces más: todos con el formato y sin repetir código'); }
 
-{ // El azar da primero «22222» (ya existe) y después «33333».
+{ // El azar da primero «2222222222» (ya existe) y después «3333333333».
   const i2 = ABC.indexOf('2') / 31 + 0.001, i3 = ABC.indexOf('3') / 31 + 0.001;
-  const c = caja({ filas: [CAB, ['22222', 'https://docs.spacioam.com/index.html?firmar=dotrodoc1', 'docs', '', '', 0, '']], azar: [i2, i2, i2, i2, i2, i3, i3, i3, i3, i3] });
+  const c = caja({ filas: [CAB, ['2222222222', 'https://docs.spacioam.com/index.html?firmar=dotrodoc1', 'docs', '', '', 0, '']], azar: Array(10).fill(i2).concat(Array(10).fill(i3)) });
   const r = c.api({ action: 'acortar', url: FIRMAR, session: SES });
-  ok(r.ok && r.codigo === '33333' && c.filas().length === 3, 'si el código choca con uno que ya existe, se sortea otro'); }
+  ok(r.ok && r.codigo === '3333333333' && c.filas().length === 3, 'si el código choca con uno que ya existe, se sortea otro'); }
 
 /* ── 2 ── «enlace» pública */
 { const c = caja({ scriptOcupado: true, filas: [CAB, ['k7q2m', FIRMAR, 'docs', '2026-11-12', 'equipo', 3, ''], ['zzzzz', 'https://evil.example.com/robo', 'docs', '', '', 0, ''], [22222, FIRMAR + 'b', 'docs', '', '', 0, '']] });
@@ -108,6 +108,14 @@ const SES = 'firmada';
   ok(fuera.ok === false && !fuera.data && c.filas()[2][5] === 0, 'si alguien escribe a mano otro dominio en la hoja, no se redirige allá ni cuenta clic');
   const sin = caja();
   ok(sin.api({ action: 'enlace', codigo: 'k7q2m' }).ok === false && !sin.hojas.ENLACES, 'sin la hoja: «enlace» da error y no crea la hoja'); }
+
+/* ── 2b ── los de antes siguen sirviendo y hay un tope por minuto para los que no existen */
+{ const largo = 'k7q2mk7q2m', c = caja({ filas: [CAB, ['k7q2m', FIRMAR, 'docs', '', '', 0, ''], [largo, FIRMAR + 'c', 'docs', '', '', 0, '']] }), abre = x => c.api({ action: 'enlace', codigo: x }), T = Date.now();
+  c.ctx.Date = class extends Date { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return c.t || T; } };
+  const r = c.api({ action: 'acortar', url: FIRMAR, session: SES }); ok(CODIGO.test(r.codigo) && r.codigo.length === 10 && abre('k7q2m').data.url === FIRMAR && abre(r.codigo).data.url === FIRMAR, 'un enlace que tenía código de 5 sale ahora con uno de 10, y los dos abren');
+  for (let i = 0; i < 10; i++) abre('abcde'); ok(abre('abcde').error === 'espera' && abre('abcdeabcde').error === 'espera', 'pasado el tope del minuto, los que no existen esperan');
+  ok(abre('k7q2m').ok && abre(largo).ok, 'y los que existen abren siempre, de 5 o de 10');
+  c.t = T + 61000; ok(/no existe/.test(abre('abcde').error), 'al minuto siguiente el tope empieza de nuevo'); }
 
 /* ── 3 ── quién puede acortar y qué */
 [false, true].forEach(exigir => {
@@ -147,7 +155,7 @@ const SES = 'firmada';
   const e = c.correos[0] || {};
   const hrefs = (e.html.match(/href="https:\/\/docs\.spacioam\.com[^"]*"/g) || []);
   ok(r.ok && hrefs.length >= 1 && hrefs.every(h => CORTO.test(h.slice(6, -1))) && e.html.indexOf('?firmar=') < 0, 'el botón «Revisar y firmar» del correo sale corto: ' + hrefs.join(' '));
-  ok(e.texto.indexOf('?firmar=') < 0 && (e.texto.match(/https:\/\/docs\.spacioam\.com\/\w{5}/) || [])[0] === hrefs[0].slice(6, -1), 'el texto del correo lleva el mismo corto');
+  ok(e.texto.indexOf('?firmar=') < 0 && (e.texto.match(/https:\/\/docs\.spacioam\.com\/\w{10}/) || [])[0] === hrefs[0].slice(6, -1), 'el texto del correo lleva el mismo corto');
   ok((m.html.match(/src="[^"]+"/g) || []).every(s => e.html.indexOf(s) >= 0), 'las imágenes del correo no se tocan');
   ok(c.ctx.abrirEnlace_(CORTO.exec(hrefs[0].slice(6, -1))[1]).data.url === FIRMAR, 'el corto abre el enlace de firma de siempre');
   // Los programados salen por enviarCorreo_ (el mismo punto final).
@@ -167,7 +175,7 @@ const SES = 'firmada';
 { const h = fs.readFileSync(path.join(RAIZ, '404.html'), 'utf8'), sync = fs.readFileSync(path.join(RAIZ, 'sheets-sync.js'), 'utf8');
   const api = (/var API_URL = "([^"]+)"/.exec(h) || [])[1], back = (/var EP_DEFAULT = "([^"]+)"/.exec(sync) || [])[1];
   ok(api && api === back, '404.html pregunta al mismo Apps Script que la app (EP_DEFAULT de sheets-sync.js)');
-  ok(/action: "enlace", codigo: codigo/.test(h) && /\[23456789abcdefghjkmnpqrstuvwxyz\]\{5\}/.test(h), '404.html pide la acción pública «enlace» con el código de 5 de la dirección');
+  ok(/action: "enlace", codigo: codigo/.test(h) && /\{5\}\|\[23456789abcdefghjkmnpqrstuvwxyz\]\{10\}/.test(h) && /"espera"/.test(h), '404.html pide la acción pública «enlace» con el código de la dirección, de 10 o de los de antes (5)');
   const seguro = (/var seguro = (\/.*\/i);/.exec(h) || [])[1];
   const rx = seguro && vm.runInNewContext(seguro);
   ok(rx && rx.test(FIRMAR) && rx.test('https://drive.google.com/file/d/x/view') && !rx.test('https://evil.example.com/') && !rx.test('https://hub.spacioam.com/x') && !rx.test('https://docs.spacioam.com.evil.com/'), '404.html solo abre docs.spacioam.com o Google Drive / Docs');

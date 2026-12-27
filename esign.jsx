@@ -79,23 +79,6 @@ function compactSignature(dataURL) {
     im.src = dataURL;
   });
 }
-/* Firmas de un documento que todavía están en el formato pesado.
-   Un documento ya compactado lleva la marca firmasCompactas y no se vuelve
-   a procesar, aunque su firma siga midiendo más que el umbral. */
-const FIRMA_PESADA = 60000;
-function docTieneFirmasPesadas(doc) {
-  if (!doc || doc.firmasCompactas) return false;
-  const imgs = (doc.firmantes || []).map((f) => f.firma && f.firma.img).concat([doc.firmaSpacio && doc.firmaSpacio.img]);
-  return imgs.some((s) => s && s.length > FIRMA_PESADA);
-}
-async function compactDocSignatures(doc) {
-  const d = JSON.parse(JSON.stringify(doc));
-  for (const f of (d.firmantes || [])) if (f.firma && f.firma.img && f.firma.img.length > FIRMA_PESADA) f.firma.img = await compactSignature(f.firma.img);
-  if (d.firmaSpacio && d.firmaSpacio.img && d.firmaSpacio.img.length > FIRMA_PESADA) d.firmaSpacio.img = await compactSignature(d.firmaSpacio.img);
-  d.firmasCompactas = 1;
-  return d;
-}
-
 /* ─── Imagen subida → fondo transparente + recorte ─────────── */
 function cleanSignatureImage(file) {
   return new Promise((resolve, reject) => {
@@ -976,7 +959,7 @@ function SignExperience({ doc, onUpdate, onExit, stepOverride, onStepChange, pre
   );
 }
 
-Object.assign(window, { compactSignature, compactDocSignatures, docTieneFirmasPesadas,
+Object.assign(window, { compactSignature,
   SendModal, DataRequestModal, SignExperience, SignLightbox, SignaturePad, ScaledDoc, CertificadoSheet,
   downloadSignedPdf, typedSignatureImage, cleanSignatureImage, firmasDe, ScaledCert, useFitZoom, SpacioSignModal,
 });

@@ -40,19 +40,21 @@ for (const exigir of [null, '0', '1']) {
   const m = ' (SESION_EXIGIR ' + (exigir || 'vacía') + ')';
   nuevo(exigir);
   ok(['listarDocs', 'permisos', 'firmaGuardada', 'propiedades', 'otra'].every(a => { const r = get({ action: a, correo: 'jefa@prueba.test', callback: 'cb' }); return r.error === 'session' && Object.keys(r).join() === 'ok,error'; }) && !tocadas, 'GET: lo demás no se contesta ni abre la hoja' + m);
-  ok(get({ action: 'ping' }).alive && get({}).alive && get({ action: 'ping', token: 'x' }).error === 'token', 'GET: ping, como siempre' + m);
+  ok(get({ action: 'ping' }).alive && get({}).alive && get({ action: 'ping', token: '' }).alive, 'GET: ping, como siempre' + m);
   ok(get({ action: 'getDoc', id: ID }).doc.id === ID && get({ action: 'getDoc', id: ID, callback: 'cb' }).doc.id === ID && get({ action: 'getDoc', id: 'dnoexiste99' }).doc === null, 'GET: el documento de un enlace, con su id' + m);
   tocadas = 0; ok(['', 'id', 'Dabc123', 'dabc', ID + ' ', '*'].every(id => get({ action: 'getDoc', id }).error === 'no_encontrado') && !tocadas, 'GET: un id con otra forma no se busca' + m);
   const TODO = ['listarDocs', 'permisos', 'firmaGuardada', 'propiedades', 'borrarDoc', 'crearDoc', 'cambiarDoc', 'guardarDoc', 'upsertContrato', 'enviarCorreo', 'archivarPDF', 'programarCorreo', 'cancelarProgramado', 'otra'];
   for (const [s, q] of [[undefined, 'sin sesión'], ['mala.x', 'con una sesión que el login no reconoce']]) { nuevo(exigir); const antes = JSON.stringify(hojas);
     ok(TODO.every(a => post({ action: a, session: s, id: ID, docId: ID, to: 'x@prueba.test', html: 'x', contrato: ['SAM-1'], doc: DOC(), modo: 'leer' }).error === 'session') && JSON.stringify(hojas) === antes && !correos.length, 'POST ' + q + ': nada, y la hoja no cambia' + m); }
   nuevo(exigir); ok(post({ action: 'listarDocs', session: 'buena.x' }).docs.length === 1 && post({ action: 'permisos', modo: 'leer', session: 'buena.x' }).permisos && post({ action: 'firmaGuardada', modo: 'leer', correo: 'jefa@prueba.test', session: 'buena.x' }).firma, 'POST con sesión: el panel recibe sus documentos, permisos y firma' + m);
+  ok(post({ action: 'listarDocs', token: '', session: 'buena.x' }).docs.length === 1 && post({ action: 'getDoc', id: ID, token: '' }).doc.id === ID && get({ action: 'getDoc', id: ID, token: '' }).doc.id === ID, 'el token de la página ya no hace falta: ni con sesión ni con el enlace' + m);
   ok(post({ action: 'listarDocs', robot: ROBOT }).docs.length === 1 && post({ action: 'listarDocs', robot: 'otra' }).error === 'session' && post({ action: 'ping' }).alive, 'POST: la llave del robot y ping, como siempre' + m);
 
   /* Quien firma, sin cuenta. */
   nuevo(exigir); const d = post({ action: 'getDoc', id: ID }).doc, f = post({ action: 'firmar', id: ID, firmanteId: 'f1', firma: { img: IMG, metodo: 'drawn' } });
   ok(d.id === ID && f.ok && f.doc.estado === 'firmado' && post({ action: 'upsertContrato', contrato: ['SAM-1'], firmas: [] }).ok && post({ action: 'enviarCorreo', to: 'ana@prueba.test', bcc: 'jefa@prueba.test', html: 'x' }).ok && correos.join() === 'ana@prueba.test', 'quien firma con su enlace: abre, firma y recibe su copia' + m);
   ok(post({ action: 'enviarCorreo', to: 'ana@prueba.test', html: 'x' }).error === 'session' && post({ action: 'firmar', id: ID, parte: 'spacio', firma: { img: IMG } }).error === 'session', 'y nada más que eso' + m);
+  ok(post({ action: 'firmar', id: ID, firmanteId: 'f1', firma: { img: IMG } }).ya && post({ action: 'enviarCorreo', to: 'ana@prueba.test', html: 'x' }).error === 'session' && correos.length === 1, 'repetir la firma contesta igual y no manda otra copia' + m);
   nuevo(exigir); const v = DOC(); v.firmantes[0].firma = { img: IMG, ts: 'x' }; v.estado = 'firmado'; ok(post({ action: 'guardarDoc', doc: v }).ok, 'la página de firma que ya estaba abierta (guardarDoc) también firma' + m);
 }
 process.exit(fallo);

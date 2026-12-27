@@ -47,10 +47,12 @@ function AccountPanel({ user, lang, onUpdate, onToast }) {
   const [email, setEmail] = React.useState(user.email || "");
   const [secondary, setSecondary] = React.useState(prof.secondary || "");
   const [pass, setPass] = React.useState("");
+  const [passCur, setPassCur] = React.useState("");
   const [avatar, setAvatar] = React.useState(user.avatar || prof.avatar || "");
   const [err, setErr] = React.useState("");
   const rEmail = React.useRef(null);
   const [saved, setSaved] = React.useState(false);
+  const [enviando, setEnviando] = React.useState(false);
   const photoRef = React.useRef(null);
   const firma = window.Firmas.get(user.email);
   const initials = (user.name || "SA").split(" ").map((w) => w[0]).slice(0, 2).join("");
@@ -74,18 +76,38 @@ function AccountPanel({ user, lang, onUpdate, onToast }) {
     img.src = url;
   };
 
-  const guardar = () => {
+  const guardar = async () => {
+    if (enviando) return;
     /* El no se ve antes de leerlo (hub ds/movimiento.md, regla 4): el correo malo se sacude y queda en rojo, con su texto */
     if (!/.+@.+\..+/.test(email)) { setErr(T("acc_invalid")); if (window.SAMov) window.SAMov.sacudir(rEmail.current); return; }
+    /* La actual la comprueba el login: sin ella, o con una nueva muy corta, no se le pregunta. */
+    if (pass && !passCur) { setErr(T("acc_pass_cur_need")); return; }
+    if (pass && pass.length < 8) { setErr(T("acc_pass_short")); return; }
     setErr("");
+    /* Contraseña y correo son del login: si dice que no, se dice aquí y no se guarda nada en este navegador. */
+    const correo = email.trim().toLowerCase(), cambiaCorreo = correo !== (user.email || "").trim().toLowerCase(), es = lang !== "en";
+    if (pass || cambiaCorreo) {
+      let mal = "", conClave = false;
+      setEnviando(true);
+      try {
+        if (pass) {
+          const r = await window.SAAuth.setPassword(user.email, passCur, pass);
+          if (r && r.ok) { conClave = true; setPass(""); setPassCur(""); }
+          else mal = T({ bad_current: "acc_pass_bad", weak: "acc_pass_short", too_many: "acc_pass_many" }[r && r.error] || "acc_pass_fail");
+        }
+        if (!mal && cambiaCorreo) {
+          const r = await window.SAAuth.setEmail(user.email, correo);
+          if (!(r && r.ok)) mal = r && r.error === "forbidden" ? (es ? "El correo de acceso lo cambia un administrador. Pídeselo." : "An administrator changes the sign-in email. Please ask them.")
+            : (es ? "No se pudo cambiar el correo. Revísalo e intenta de nuevo." : "Couldn't change the email. Check it and try again.");
+        }
+      } catch (e) { mal = es ? "No se pudo guardar. Intenta de nuevo." : "Couldn't save. Try again."; }
+      setEnviando(false);
+      if (mal) { setErr((conClave ? (es ? "La contraseña ya cambió. " : "Your password was changed. ") : "") + mal); return; }
+    }
     const name = [pn, sn, pa, sa].map((s) => (s || "").trim()).filter(Boolean).join(" ");
     saveProfile(user.email, { name: name, pn: pn.trim(), sn: sn.trim(), pa: pa.trim(), sa: sa.trim(), secondary: secondary.trim(), avatar: avatar });
-    if (window.SAAuth) {
-      if (email.trim().toLowerCase() !== (user.email || "").toLowerCase()) window.SAAuth.setEmail(user.email, email.trim().toLowerCase());
-      if (pass) window.SAAuth.setPassword(email.trim().toLowerCase(), "", pass);
-    }
-    onUpdate(Object.assign({}, user, { name: name || user.name, email: email.trim().toLowerCase(), avatar: avatar }));
-    setPass(""); setSaved(true); setTimeout(() => setSaved(false), 2400);
+    onUpdate(Object.assign({}, user, { name: name || user.name, email: correo, avatar: avatar }));
+    setPass(""); setPassCur(""); setSaved(true); setTimeout(() => setSaved(false), 2400);
     onToast && onToast(T("acc_saved") + ".");
   };
 
@@ -126,10 +148,11 @@ function AccountPanel({ user, lang, onUpdate, onToast }) {
           </div>
           <AccountField label={T("acc_email")} hint={T("acc_email_hint")} value={email} onChange={(v) => { setEmail(v); setErr(""); }} type="email" placeholder="tu@spacioam.com" campoRef={rEmail} />
           <AccountField label={T("acc_secondary")} hint={T("acc_secondary_hint")} value={secondary} onChange={setSecondary} type="email" placeholder="alterno@correo.com" />
-          <AccountField label={T("acc_pass")} hint={T("acc_pass_hint")} value={pass} onChange={setPass} type="password" placeholder="••••••••" />
+          <AccountField label={T("acc_pass")} hint={T("acc_pass_hint")} value={pass} onChange={(v) => { setPass(v); setErr(""); }} type="password" placeholder="••••••••" />
+          {pass && <AccountField label={T("acc_pass_cur")} value={passCur} onChange={(v) => { setPassCur(v); setErr(""); }} type="password" placeholder="••••••••" />}
           {err && <div className="sa-login-err">{err}</div>}
           <div className="sa-actions">
-            <button className="sa-btn dark" onClick={guardar}>{saved ? T("acc_saved") : T("acc_save")}</button>
+            <button className="sa-btn dark" onClick={guardar} disabled={enviando}>{saved ? T("acc_saved") : T("acc_save")}</button>
           </div>
           <p className="sa-field-hint" style={{ margin: 0 }}>{T("acc_note")}</p>
         </div>
