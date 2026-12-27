@@ -288,7 +288,7 @@
     try { body = { action: "upsertContrato", contrato: CONTRATOS.row(doc), firmas: FIRMAS.rows(doc) }; } catch (e) { body = null; }
     if (!body) return Promise.resolve({ ok: false, error: "fila_ilegible" });
     return post(body).then(function (r) {
-      if (r && (r.ok || r.error === "sin_permiso")) quitar(doc.id + ":legible"); else encolar({ tipo: "legible", id: doc.id });
+      if (r && r.ok) quitar(doc.id + ":legible"); else encolar({ tipo: "legible", id: doc.id });
       return r || { ok: false };
     });
   }
@@ -345,7 +345,7 @@
 
   /* Errores con los que reintentar no sirve: la entrada se marca, se queda
      guardada (nunca se borra una firma) y se avisa en el panel. */
-  var FIJOS = { sin_permiso: 1, cerrado: 1, sin_firmante: 1, no_encontrado: 1, firma_invalida: 1 };
+  var FIJOS = { cerrado: 1, sin_firmante: 1, no_encontrado: 1, firma_invalida: 1 };
   function subir(k) {
     var e = outRead()[k];
     if (!e) return Promise.resolve({ ok: true, nada: true });
@@ -471,15 +471,11 @@
   /* Lectura: trae TODOS los contratos de la hoja (los de las dos apps) a la
      memoria, con las firmas pendientes de este teléfono encima. Después sube
      lo pendiente y migra la copia vieja. */
-  var parcial = false;   /* true: el servidor mandó solo los documentos de esta persona */
   function pull() {
     return post({ action: "listarDocs" }, 90000).then(function (r) {
       if (!r || !r.ok) return { ok: false, docs: [] };
       var docs = (r.docs || []).map(parseDoc).filter(Boolean).map(conPendientes);
       if (F() && F().replaceAll) F().replaceAll(docs);
-      parcial = !!r.parcial;
-      var P = window.SpacioPerms;
-      if (r.yo && P && P.delServidor) { P.delServidor(r.yo); P.cargar(); }
       return flush().then(function () { return migrarLegado(); }).catch(function () {})
         .then(function () { return { ok: true, docs: docs }; });
     });
@@ -504,9 +500,6 @@
     var e = String((r && r.error) || "");
     if (!e || e === "timeout" || /fetch|network|Failed|abort/i.test(e)) return "sin conexión";
     if (e === "session") return "tu sesión venció";
-    if (e === "tope_dia") return "ya se crearon los adelantos permitidos por hoy";
-    if (e === "firma_aparte") return "la firma se pone después de crear el documento";
-    if (e === "sin_permiso") return "no tienes permiso para esto en Docs";
     return e;
   }
 
@@ -582,7 +575,6 @@
       (doc.firmantes || []).map(function (f) { return f.email; }).join(",");
     if (!destinos) return { error: "sin_destino" };
     return {
-      docId: doc.id || "",
       to: destinos,
       nota: (extra && extra.mensaje) || doc.mensaje || "",
       asunto: (extra && extra.asunto) || ASUNTOS[id] || ("Spacio AM · " + (doc.nombre || doc.tipoLabel)),
@@ -654,7 +646,7 @@
     FOLDER_URL: "https://drive.google.com/drive/folders/" + FOLDER_ID,
     HOJAS: [CONTRATOS, FIRMAS], CONTRATOS: CONTRATOS, FIRMAS: FIRMAS,
     tabla: tabla, toCSV: toCSV, toTSV: toTSV, download: download,
-    push: push, pull: pull, esParcial: function () { return parcial; }, getDoc: getDoc, GT: GT, armarCorreo: armarCorreo, programar: programar,
+    push: push, pull: pull, getDoc: getDoc, GT: GT, armarCorreo: armarCorreo, programar: programar,
     crear: crear, cambiar: cambiar, firmar: firmar, salir: salir, haySinSubir: haySinSubir, motivo: motivo,
     pendientesTodo: pendientesTodo, migrarLegado: migrarLegado,
     cancelarProgramado: cancelarProgramado, propiedades: propiedades, propiedadesCache: propiedadesCache, archivar: archivar, borrar: borrar, correo: correo, post: post,

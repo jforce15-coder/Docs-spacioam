@@ -24,7 +24,6 @@
     setInitialPassword: function (email, next) { return call('setInitialPassword', { email: email, next: next }); },
     profile: function (email) { return call('profile', { email: email }); },
     setPassword: function (email, cur, next) { return call('setPassword', { email: email, current: cur, next: next }); },
-    setEmail: function (email, next) { return call('setEmail', { email: email, next: next }); },
     roleFor: function (profile, appKey) { return (profile && profile.apps && profile.apps[appKey || SAAuth.APP]) || null; }
   };
 
