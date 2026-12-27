@@ -109,13 +109,13 @@ const SES = 'firmada';
   const sin = caja();
   ok(sin.api({ action: 'enlace', codigo: 'k7q2m' }).ok === false && !sin.hojas.ENLACES, 'sin la hoja: «enlace» da error y no crea la hoja'); }
 
-/* ── 2b ── los de antes siguen sirviendo y hay un tope por minuto */
+/* ── 2b ── los de antes siguen sirviendo y hay un tope por minuto para los que no existen */
 { const largo = 'k7q2mk7q2m', c = caja({ filas: [CAB, ['k7q2m', FIRMAR, 'docs', '', '', 0, ''], [largo, FIRMAR + 'c', 'docs', '', '', 0, '']] }), abre = x => c.api({ action: 'enlace', codigo: x }), T = Date.now();
   c.ctx.Date = class extends Date { constructor(...a) { super(...(a.length ? a : [T])); } static now() { return c.t || T; } };
-  ok(c.api({ action: 'acortar', url: FIRMAR, session: SES }).codigo === 'k7q2m', 'un enlace que ya tenía código de 5 conserva el suyo');
-  for (let i = 0; i < 9; i++) abre('abcde'); ok(abre('k7q2m').ok, 'con pocos códigos que no existen, todo abre');
-  abre('abcde'); ok(abre('k7q2m').error === 'espera' && abre(largo).ok, 'pasado el tope del minuto, los de 5 esperan y los de 10 abren');
-  c.t = T + 61000; ok(abre('k7q2m').ok, 'al minuto siguiente vuelven a abrir'); }
+  const r = c.api({ action: 'acortar', url: FIRMAR, session: SES }); ok(CODIGO.test(r.codigo) && r.codigo.length === 10 && abre('k7q2m').data.url === FIRMAR && abre(r.codigo).data.url === FIRMAR, 'un enlace que tenía código de 5 sale ahora con uno de 10, y los dos abren');
+  for (let i = 0; i < 10; i++) abre('abcde'); ok(abre('abcde').error === 'espera' && abre('abcdeabcde').error === 'espera', 'pasado el tope del minuto, los que no existen esperan');
+  ok(abre('k7q2m').ok && abre(largo).ok, 'y los que existen abren siempre, de 5 o de 10');
+  c.t = T + 61000; ok(/no existe/.test(abre('abcde').error), 'al minuto siguiente el tope empieza de nuevo'); }
 
 /* ── 3 ── quién puede acortar y qué */
 [false, true].forEach(exigir => {
