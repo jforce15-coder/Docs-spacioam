@@ -134,9 +134,9 @@ function AvisoProgramado({ doc, gestion, busy, onEnviarAhora, onCancelar }) {
   const p = doc.programado || {};
   return (
     <div className="sa-aviso-correo neutro">
-      <b>Envío programado</b>
-      <span>El correo de firma sale el <b>{p.etiqueta || window.SpacioSync.GT.etiqueta(p.sendAt)}</b> a {(doc.firmantes || []).map((f) => f.email).join(", ")}. Puedes cerrar el navegador: sale solo.</span>
-      {p.error && <span className="sa-sin-correo">No se pudo registrar en el servidor ({p.error}). Usa Enviar ahora o vuelve a programarlo.</span>}
+      <b>{p.error ? "No se programó" : "Envío programado"}</b>
+      {!p.error && <span>El correo de firma sale el <b>{p.etiqueta || window.SpacioSync.GT.etiqueta(p.sendAt)}</b> a {(doc.firmantes || []).map((f) => f.email).join(", ")}. Puedes cerrar el navegador: sale solo.</span>}
+      {p.error && <span className="sa-sin-correo">El correo de firma no va a salir solo: usa Enviar ahora.</span>}
       {gestion && (
         <div className="aviso-acc">
           <button type="button" className="sa-btn dark sm" disabled={!!busy} onClick={onEnviarAhora}>{busy || "Enviar ahora"}</button>

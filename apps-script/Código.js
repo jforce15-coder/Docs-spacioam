@@ -163,9 +163,6 @@ function jsonp_(cb, obj) {
     .setMimeType(ContentService.MimeType.JAVASCRIPT);
 }
 
-/* Sin la propiedad TOKEN se rechaza todo (no hay valor por defecto). */
-function auth_(p) { var t = P_('TOKEN'); return !!t && String((p && p.token) || '') === String(t); }
-
 function buscarFila_(h, col, valor) {
   if (h.getLastRow() < 2) return 0;
   var vals = h.getRange(2, col, h.getLastRow() - 1, 1).getValues();
@@ -186,24 +183,25 @@ function doPost(e) {
     /* Siempre con sesión comprobada, la llave del robot o el enlace de quien firma (firmaExterna_); «ping» y «enlace» son
        públicas. No depende de SESION_EXIGIR. */
     if (!__ses && ['ping', 'enlace'].indexOf(p.action) < 0 && !esRobot_(p) && !firmaExterna_(p)) { registrarAcceso_('⛔ ' + p.action, false); return json_({ ok: false, error: 'session' }); }
-  /* Enlaces cortos (#488 T4, enlaces.js): «enlace» es pública (la usa 404.html, sin TOKEN) y «acortar» pide sesión o la
-     llave del robot (el Hub). Las dos antes del TOKEN y del candado del script. */
+  /* Enlaces cortos (#488 T4, enlaces.js): «enlace» es pública (la usa 404.html) y «acortar» pide sesión o la
+     llave del robot (el Hub). Las dos antes del candado del script. */
   if (p.action === 'enlace') return json_(abrirEnlace_(p.codigo));
   if (p.action === 'acortar') return json_(acortarEnlace_(p, __ses));
-  if (!auth_(p)) return json_({ ok: false, error: 'token' });
+  /* El «token» que mandan las páginas ya no cuenta: decide la sesión, la llave del robot o el enlace de quien firma (arriba). */
 
   var lock = LockService.getScriptLock();
   try {
+    if (__ses && !permitido_(p, __ses)) { registrarAcceso_('⛔ permiso ' + p.action, true); return json_({ ok: false, error: 'sin_permiso' }); }
     lock.waitLock(20000);
     switch (p.action) {
       case 'ping':            return json_({ ok: true, alive: true });
       case 'upsertContrato':  return json_(upsertContrato_(p));
-      case 'guardarDoc':      return json_(guardarDoc_(p));
-      case 'crearDoc':        return json_(crearDoc_(p));
-      case 'cambiarDoc':      return json_(cambiarDoc_(p));
-      case 'firmar':          return json_(firmarDoc_(p));
-      case 'listarDocs':      return json_({ ok: true, docs: listarDocs_() });
-      case 'getDoc':          return json_({ ok: true, doc: getDoc_(p.id) });
+      case 'guardarDoc':      return json_(guardarDoc_(p, __ses));
+      case 'crearDoc':        return json_(paraQuien_(crearDoc_(p, __ses), p, __ses));
+      case 'cambiarDoc':      return json_(paraQuien_(cambiarDoc_(p), p, __ses));
+      case 'firmar':          return json_(paraQuien_(firmarDoc_(p), p, __ses));
+      case 'listarDocs':      return json_(listarPara_(p, __ses));
+      case 'getDoc':          return json_(paraQuien_({ ok: true, doc: getDoc_(p.id) }, p, __ses));
       case 'borrarDoc':       return json_(borrarDoc_(p.id));
       case 'enviarCorreo':    return json_(enviarCorreo_(p));
       case 'archivarPDF':     return json_(archivarPDF_(p));
@@ -221,9 +219,95 @@ function doPost(e) {
   }
 }
 
+/* ─── Quién ve y quién cambia cada documento ─────────────────── *
+   Con sesión, según el papel (capacidades_):
+   · ver: el administrador principal de los contratos, el secundario de Grow y quien tenga un permiso en la hoja PERMISOS;
+   · crear, cambiar, enviar y archivar: el principal o quien tenga un permiso. Firmar por Spacio AM y borrar piden el suyo;
+   · los administradores de Epi: solo los adelantos, que nacen allá. El principal de Mi lee los que llevan una propiedad (los sincroniza);
+   · los demás: los documentos que crearon o que llevan su correo, firmar, y pedir su propio adelanto.
+   La llave del robot (el Hub) ve todo. Quien firma sin cuenta sigue en firmaExterna_. */
+function capacidades_(ses) {
+  if (ses && ses.caps_) return ses.caps_;
+  var apps = (ses && ses.apps) || {}, todo = esPrincipal_(ses), f = (!todo && ses && leerPermisos_()[correoDe_(ses)]) || {};
+  var c = { generar: todo || !!f.generar, firmar: todo || !!f.firmar, admin: todo || !!f.admin };
+  c.editar = c.generar || c.firmar || c.admin;
+  c.ver = c.editar || apps.grow === 'admin_secundario';
+  c.epi = apps.epi === 'admin_principal' || apps.epi === 'admin_secundario';
+  c.mi = apps.mi === 'admin_principal';
+  if (ses) ses.caps_ = c;   // una sola lectura de la hoja por pedido
+  return c;
+}
+function correosDoc_(d) { return (d.firmantes || []).map(function (f) { return String((f && f.email) || '').trim().toLowerCase(); }).filter(Boolean); }
+function esAdelanto_(d) { return !!d && d.tipo === 'emp_adelanto'; }
+function alcanza_(d, c, correo) {
+  return c.ver || (c.epi && esAdelanto_(d)) || (c.mi && (String(d.tipo || '').indexOf('cohosting') === 0 || !!(d.propiedad || d.propiedadId || (d.data && (d.data.propiedadNombre || d.data.propiedadId))))) ||
+    correosDoc_(d).concat([d.creadoPor, d.firmanteEmail, d.contraparteEmail].map(function (x) { return String(x || '').trim().toLowerCase(); })).indexOf(correo) >= 0;
+}
+function listarPara_(p, ses) {
+  var docs = listarDocs_();
+  if (!ses) return { ok: true, docs: docs };   // aquí solo llega sin sesión la llave del robot
+  var c = capacidades_(ses), correo = correoDe_(ses);
+  return { ok: true, parcial: !c.ver, yo: { correo: correo, ver: c.ver, generar: c.generar, firmar: c.firmar, admin: c.admin },
+    docs: c.ver ? docs : docs.filter(function (d) { return alcanza_(d, c, correo); }) };
+}
+/* La respuesta con un documento: completo para quien lo alcanza; a los demás, lo que usa la pantalla de firma. */
+function paraQuien_(r, p, ses) {
+  if (!r || !r.doc || (!ses && esRobot_(p)) || (ses && alcanza_(r.doc, capacidades_(ses), correoDe_(ses)))) return r;
+  r.doc = recortar_(r.doc);
+  return r;
+}
+var CAMPOS_FIRMA_ = ['id', 'folio', 'tipo', 'tipoLabel', 'categoria', 'nombre', 'soloFirmante', 'soloSpacio', 'firmantes', 'firmanteNombre',
+  'firmanteEmail', 'contraparteNombre', 'contraparteEmail', 'proyectoNombre', 'propiedad', 'origen', 'data', 'custom', 'edits', 'creado', 'enviado',
+  'visto', 'estado', 'motivo', 'firmaSpacio', 'firmaFirmante', 'certificado', 'firmasCompactas'];
+function recortar_(d) {
+  if (!d) return d;
+  var out = {};
+  CAMPOS_FIRMA_.forEach(function (k) { if (d[k] !== undefined) out[k] = d[k]; });
+  return out;
+}
+/* ¿Trae una firma de Spacio AM que la hoja no tiene? */
+function firmaSpacioNueva_(d, ant) { return !!(d && d.firmaSpacio) && !(ant && ant.firmaSpacio && ant.firmaSpacio.ts === d.firmaSpacio.ts); }
+function permitido_(p, ses) {
+  var a = String(p.action || '');
+  if (['upsertContrato', 'guardarDoc', 'crearDoc', 'cambiarDoc', 'firmar', 'borrarDoc', 'enviarCorreo', 'archivarPDF', 'programarCorreo', 'cancelarProgramado'].indexOf(a) < 0) return true;   // las lecturas, permisos y la firma guardada se limitan solas
+  var c = capacidades_(ses);
+  if (a === 'borrarDoc') return c.admin;
+  if (a === 'firmar' && p.parte === 'spacio') return c.firmar || c.admin;
+  var d = p.doc || {}, ant = (a === 'guardarDoc' || a === 'crearDoc') && d.id ? getDoc_(String(d.id)) : null;
+  if (c.editar) return c.firmar || c.admin || !firmaSpacioNueva_(d, ant);
+  if (firmaExterna_(p)) return true;
+  if ((a === 'crearDoc' || a === 'guardarDoc') && !ant) return adelantoNuevo_(d, c, correoDe_(ses));
+  if (!c.epi) return false;
+  if (a === 'guardarDoc') return esAdelanto_(ant) && ant.estado !== 'firmado' && esAdelanto_(d) && !firmaSpacioNueva_(d, ant);
+  if (a === 'cambiarDoc') { var x = getDoc_(String(p.id || '')); return esAdelanto_(x) && x.estado !== 'firmado'; }
+  if (a === 'upsertContrato') { var folio = String((p.contrato || [])[0] || ''); return !!folio && adelantoQue_(function (d) { return String(d.folio) === folio; }); }
+  if (a === 'enviarCorreo') {
+    var to = correos_(p.to), bcc = correos_(p.bcc);
+    return to.length > 0 && adelantoQue_(function (d) {
+      var son = correosDoc_(d), contra = String(d.contraparteEmail || '').trim().toLowerCase();
+      return clave_(son) === clave_(to) && bcc.every(function (m) { return m === contra || son.indexOf(m) >= 0; });
+    });
+  }
+  return false;
+}
+/* Un adelanto nuevo, sin firmas y con un folio libre: el propio, o el de cualquiera si lo hace un administrador de Epi. */
+function adelantoNuevo_(d, c, correo) {
+  var fs = d.firmantes || [], quien = correosDoc_(d), dueno = String(P_('OWNER') || '').trim().toLowerCase(), contra = String(d.contraparteEmail || '').trim().toLowerCase();
+  if (!esAdelanto_(d) || !ID_DOC_.test(String(d.id || '')) || !d.folio || fs.length !== 1 || quien.length !== 1 || fs[0].firma || d.firmaSpacio || d.firmaFirmante || d.certificado) return false;
+  if (String(d.firmanteEmail || '').trim().toLowerCase() !== quien[0] || (contra && contra !== dueno) || (!c.epi && quien[0] !== correo)) return false;
+  if (buscarFila_(hoja_('DOCUMENTOS'), 2, d.folio) || buscarFila_(hoja_('CONTRATOS'), 1, d.folio)) return false;
+  if (c.epi) return true;
+  var k = CacheService.getScriptCache();
+  k.put('firmaExt_' + d.folio, '1', 900);
+  k.put('firmaCopia_' + clave_(quien), JSON.stringify(quien.concat([contra])), 1800);
+  return true;
+}
+/* ¿Hay un adelanto que cumpla? Lo pregunta un administrador de Epi al anotar la fila o mandar el correo. */
+function adelantoQue_(cumple) { return listarDocs_().some(function (d) { return esAdelanto_(d) && cumple(d); }); }
+
 /* ─── Fase 1c · firmante de afuera (enlace ?firmar=<id>) ─────────
    Quien firma no tiene cuenta ni sesión. Sin ella solo pasa:
-   · getDoc de ese documento (el id del enlace es la llave);
+   · getDoc de ese documento, con lo que usa la pantalla de firma (el id del enlace es la llave; recortar_);
    · guardarDoc si lo ÚNICO nuevo es su firma (firmaNueva_);
    · justo después de firmar: upsertContrato de ese folio y la copia firmada a sus firmantes. */
 var ID_DOC_ = /^d[0-9a-z]{6,}$/;
@@ -233,6 +317,13 @@ function firmaExterna_(p) {
   if (a === 'guardarDoc') {
     var b = p.doc || {}, ant = b.id ? getDoc_(String(b.id)) : null;
     if (!firmaNueva_(ant, b)) return false;
+    /* Se guarda lo de la hoja más esa firma; el estado, el certificado y el historial los pone el servidor. */
+    var nuevo = JSON.parse(JSON.stringify(ant));
+    for (var n = 0; n < b.firmantes.length; n++) {
+      if (ant.firmantes[n].firma || !b.firmantes[n].firma) continue;
+      if (!aplicarFirma_(nuevo, { firmanteId: ant.firmantes[n].id, firma: b.firmantes[n].firma }).ok) return false;
+    }
+    p.doc = b = nuevo;
     c.put('firmaExt_' + b.folio, '1', 900);   // upsertContrato de este folio, los próximos 15 min
     if (b.estado === 'firmado') {
       var dest = (b.firmantes || []).map(function (f) { return String(f.email || '').trim().toLowerCase(); }).filter(Boolean);
@@ -267,8 +358,8 @@ function firmaExterna_(p) {
 }
 function correos_(s) { return String(s || '').split(/[,;\s]+/).map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean); }
 function clave_(lista) { return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, lista.slice().sort().join(','))).slice(0, 32); }
-/* b es a + firmas nuevas: mismos firmantes, ninguna firma existente cambia, al menos una nueva,
-   la de Spacio AM igual, el historial solo crece y el resto del documento idéntico. */
+/* b es a + firmas nuevas: mismos firmantes, ninguna firma existente cambia, al menos una nueva, la de Spacio AM igual y el
+   resto idéntico. Se compara lo que recibe quien firma: vale la página que se abrió con el documento completo y la de ahora. */
 function firmaNueva_(a, b) {
   if (!a || !b || a.id !== b.id) return false;
   var fa = a.firmantes || [], fb = b.firmantes || [], nuevas = 0;
@@ -279,12 +370,10 @@ function firmaNueva_(a, b) {
     else if (fb[i].firma) nuevas++;
   }
   if (!nuevas || canon_(a.firmaSpacio) !== canon_(b.firmaSpacio)) return false;
-  var ha = a.historial || [], hb = b.historial || [];
-  if (hb.length < ha.length || canon_(hb.slice(0, ha.length)) !== canon_(ha)) return false;
   var resto = function (d) {
-    var x = JSON.parse(JSON.stringify(d));
+    var x = JSON.parse(JSON.stringify(recortar_(d)));
     (x.firmantes || []).forEach(function (f) { delete f.firma; });
-    ['firmaFirmante', 'estado', 'certificado', 'historial'].forEach(function (k) { delete x[k]; });
+    ['firmaFirmante', 'estado', 'certificado', 'visto'].forEach(function (k) { delete x[k]; });
     return canon_(x);
   };
   return resto(a) === resto(b);
@@ -303,8 +392,7 @@ function doGet(e) {
   var cb = q.callback;
   var salida;
   try {
-    if (!auth_(q))                        salida = { ok: false, error: 'token' };
-    else if (q.action === 'getDoc')       salida = ID_DOC_.test(String(q.id || '')) ? { ok: true, doc: getDoc_(q.id) } : { ok: false, error: 'no_encontrado' };
+    if (q.action === 'getDoc')       salida = ID_DOC_.test(String(q.id || '')) ? { ok: true, doc: recortar_(getDoc_(q.id)) } : { ok: false, error: 'no_encontrado' };
     else if (!q.action || q.action === 'ping') salida = { ok: true, alive: true };
     else                                  salida = { ok: false, error: 'session' };
   } catch (err) {
@@ -319,6 +407,8 @@ function upsertContrato_(p) {
   var fila = p.contrato || [];
   var folio = fila[0];
   if (!folio) return { ok: false, error: 'sin_folio' };
+  /* Una fila de FIRMAS de otro folio no entra, la mande quien la mande. */
+  if (!(p.firmas || []).every(function (f) { return Array.isArray(f) && String(f[0]) === String(folio); })) return { ok: false, error: 'folio_distinto' };
 
   var hc = hoja_('CONTRATOS');
   var r = buscarFila_(hc, 1, folio);
@@ -394,15 +484,18 @@ function fusionar_(viejo, nuevo) {
     var v = f && porId[f.id];
     return v && v.firma && !f.firma ? Object.assign({}, f, { firma: v.firma }) : f;
   });
+  /* El historial solo crece, y quién lo creó no cambia. */
+  if ((out.historial || []).length < (viejo.historial || []).length) out.historial = viejo.historial;
+  if (viejo.creadoPor) out.creadoPor = viejo.creadoPor; else delete out.creadoPor;
   if (viejo.firmaSpacio && !out.firmaSpacio) out.firmaSpacio = viejo.firmaSpacio;
   if (viejo.firmaFirmante && !out.firmaFirmante) out.firmaFirmante = viejo.firmaFirmante;
   return out;
 }
 
-function guardarDoc_(p) {
+function guardarDoc_(p, ses) {
   var entrante = p.doc;
   if (!entrante || !entrante.id) return { ok: false, error: 'sin_doc' };
-  var d = fusionar_(getDoc_(String(entrante.id)), entrante);
+  var ya = getDoc_(String(entrante.id)), d = ya ? fusionar_(ya, entrante) : conCreador_(entrante, ses);
   return escribirDoc_(d);
 }
 
@@ -441,13 +534,16 @@ function escribirDoc_(d) {
  * que cambia y el servidor lo aplica sobre la fila de la hoja. Cada una
  * devuelve el documento como quedó, para que el teléfono lo muestre.     */
 
+/* Quién lo creó sale de la sesión, nunca de lo que manda la página. */
+function conCreador_(d, ses) { delete d.creadoPor; if (ses && ses.email) d.creadoPor = correoDe_(ses); return d; }
+
 /* crearDoc: el documento nuevo. Si el id ya existe (reintento), no lo pisa. */
-function crearDoc_(p) {
+function crearDoc_(p, ses) {
   var d = p.doc;
   if (!d || !d.id || !d.folio) return { ok: false, error: 'sin_doc' };
   var ya = getDoc_(String(d.id));
   if (ya) return { ok: true, doc: ya, ya: true };
-  var r = escribirDoc_(d);
+  var r = escribirDoc_(conCreador_(d, ses));
   return r.ok ? { ok: true, doc: d } : r;
 }
 
@@ -616,7 +712,7 @@ function esPrincipal_(ses) {
 }
 function correoDe_(ses) { return String((ses && ses.email) || '-').trim().toLowerCase(); }
 
-/* Leer: con sesión. Guardar: solo el administrador principal, igual que en la pantalla de Setup. */
+/* Guardar y leer los de todos: solo el administrador principal, igual que en la pantalla de Setup. Los demás leen los suyos. */
 function permisos_(p, ses) {
   if (p.modo === 'guardar' && !esPrincipal_(ses)) return { ok: false, error: 'solo_administrador' };
   var h = hoja_('PERMISOS');
@@ -637,7 +733,14 @@ function permisos_(p, ses) {
     return { ok: true, correo: correo };
   }
 
-  var out = {};
+  var todos = leerPermisos_();
+  if (esPrincipal_(ses)) return { ok: true, permisos: todos };
+  var mio = {}, yo = correoDe_(ses);
+  if (ses && todos[yo]) mio[yo] = todos[yo];
+  return { ok: true, permisos: mio };
+}
+function leerPermisos_() {
+  var h = hoja_('PERMISOS'), owner = String(P_('OWNER')).toLowerCase(), out = {};
   if (h.getLastRow() > 1) {
     h.getRange(2, 1, h.getLastRow() - 1, 4).getValues().forEach(function (r) {
       if (!r[0]) return;
@@ -649,7 +752,7 @@ function permisos_(p, ses) {
     });
   }
   out[owner] = { generar: true, firmar: true, admin: true };
-  return { ok: true, permisos: out };
+  return out;
 }
 
 /* ─── Firmas guardadas por usuario ───────────────────────────── */
@@ -702,35 +805,41 @@ function programarCorreo_(p) {
   if (isNaN(cuando.getTime())) return { ok: false, error: 'fecha_invalida' };
   try { asegurarActivador_(); } catch (e) { return { ok: false, error: 'sin_activador: ' + e }; }
 
-  cancelarProgramado_(p.docId);   /* reprogramar reemplaza, no duplica */
-  var h = hoja_('PROGRAMADOS');
-  var ids = [], bien = true;
-  p.envios.forEach(function (env, i) {
-    var txt = JSON.stringify(env), partes = trozos_(txt);
-    var necesarias = PROG_COL - 1 + partes.length;
-    if (h.getMaxColumns() < necesarias) h.insertColumnsAfter(h.getMaxColumns(), necesarias - h.getMaxColumns());
-    var id = p.docId + '_' + Date.now() + '_' + i;
-    agregarFila_(h, [id, p.docId, p.folio || '', env.to, p.etiqueta || '', cuando.toISOString(), 'pendiente', '', ''].concat(partes.map(comoTexto_)));
+  /* Reprogramar reemplaza, no duplica. Lo nuevo entra como «preparando» (el activador no lo toca), se relee, pasa a
+     «pendiente» y solo entonces se cancela lo anterior. Si algo falla en el camino, se cancela lo nuevo y lo anterior sigue. */
+  var h = hoja_('PROGRAMADOS'), ids = [], primera = h.getLastRow() + 1;
+  try {
+    p.envios.forEach(function (env, i) {
+      var txt = JSON.stringify(env), partes = trozos_(txt);
+      var necesarias = PROG_COL - 1 + partes.length;
+      if (h.getMaxColumns() < necesarias) h.insertColumnsAfter(h.getMaxColumns(), necesarias - h.getMaxColumns());
+      var id = p.docId + '_' + Date.now() + '_' + i;
+      ids.push(id);
+      agregarFila_(h, [id, p.docId, p.folio || '', env.to, p.etiqueta || '', cuando.toISOString(), 'preparando', '', ''].concat(partes.map(comoTexto_)));
+      SpreadsheetApp.flush();
+      if (unirTrozos_(h.getRange(h.getLastRow(), PROG_COL, 1, partes.length).getValues()[0]) !== txt) throw new Error('no_verificado');
+    });
+    ponerFilas_(h.getRange(primera, 7, ids.length, 1), ids.map(function () { return ['pendiente']; }));
+    cambiarProgramados_(function (f, fila) { return fila < primera && String(f[1]) === String(p.docId) && f[6] === 'pendiente'; });
     SpreadsheetApp.flush();
-    /* Igual que en escribirDoc_: se relee y se compara. Si no quedó idéntico, no sale ninguno y se dice. */
-    if (unirTrozos_(h.getRange(h.getLastRow(), PROG_COL, 1, partes.length).getValues()[0]) !== txt) bien = false;
-    ids.push(id);
-  });
-  if (!bien) { cancelarProgramado_(p.docId); return { ok: false, error: 'no_verificado' }; }
+  } catch (e) {
+    try { cambiarProgramados_(function (f, fila) { return fila >= primera; }); SpreadsheetApp.flush(); } catch (e2) { console.error('programarCorreo_: ' + e2); }
+    return { ok: false, error: String((e && e.message) || e) };
+  }
   return { ok: true, ids: ids, sale: cuando.toISOString() };
 }
 
+/* Pasa a «cancelado» las filas de PROGRAMADOS que cumplan. Devuelve cuántas. */
+function cambiarProgramados_(cumple) {
+  var h = hoja_('PROGRAMADOS'), n = 0;
+  if (h.getLastRow() < 2) return 0;
+  h.getRange(2, 1, h.getLastRow() - 1, 7).getValues().forEach(function (f, i) {
+    if (cumple(f, i + 2)) { h.getRange(i + 2, 7).setValue('cancelado'); n++; }
+  });
+  return n;
+}
 function cancelarProgramado_(docId) {
-  var h = hoja_('PROGRAMADOS');
-  if (h.getLastRow() < 2) return { ok: true, cancelados: 0 };
-  var vals = h.getRange(2, 1, h.getLastRow() - 1, 7).getValues();
-  var n = 0;
-  for (var i = 0; i < vals.length; i++) {
-    if (String(vals[i][1]) === String(docId) && vals[i][6] === 'pendiente') {
-      h.getRange(i + 2, 7).setValue('cancelado'); n++;
-    }
-  }
-  return { ok: true, cancelados: n };
+  return { ok: true, cancelados: cambiarProgramados_(function (f) { return String(f[1]) === String(docId) && f[6] === 'pendiente'; }) };
 }
 
 /** Lo corre el activador cada 5 minutos. */

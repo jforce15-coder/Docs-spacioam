@@ -40,13 +40,14 @@ for (const exigir of [null, '0', '1']) {
   const m = ' (SESION_EXIGIR ' + (exigir || 'vacía') + ')';
   nuevo(exigir);
   ok(['listarDocs', 'permisos', 'firmaGuardada', 'propiedades', 'otra'].every(a => { const r = get({ action: a, correo: 'jefa@prueba.test', callback: 'cb' }); return r.error === 'session' && Object.keys(r).join() === 'ok,error'; }) && !tocadas, 'GET: lo demás no se contesta ni abre la hoja' + m);
-  ok(get({ action: 'ping' }).alive && get({}).alive && get({ action: 'ping', token: 'x' }).error === 'token', 'GET: ping, como siempre' + m);
+  ok(get({ action: 'ping' }).alive && get({}).alive && get({ action: 'ping', token: '' }).alive, 'GET: ping, como siempre' + m);
   ok(get({ action: 'getDoc', id: ID }).doc.id === ID && get({ action: 'getDoc', id: ID, callback: 'cb' }).doc.id === ID && get({ action: 'getDoc', id: 'dnoexiste99' }).doc === null, 'GET: el documento de un enlace, con su id' + m);
   tocadas = 0; ok(['', 'id', 'Dabc123', 'dabc', ID + ' ', '*'].every(id => get({ action: 'getDoc', id }).error === 'no_encontrado') && !tocadas, 'GET: un id con otra forma no se busca' + m);
   const TODO = ['listarDocs', 'permisos', 'firmaGuardada', 'propiedades', 'borrarDoc', 'crearDoc', 'cambiarDoc', 'guardarDoc', 'upsertContrato', 'enviarCorreo', 'archivarPDF', 'programarCorreo', 'cancelarProgramado', 'otra'];
   for (const [s, q] of [[undefined, 'sin sesión'], ['mala.x', 'con una sesión que el login no reconoce']]) { nuevo(exigir); const antes = JSON.stringify(hojas);
     ok(TODO.every(a => post({ action: a, session: s, id: ID, docId: ID, to: 'x@prueba.test', html: 'x', contrato: ['SAM-1'], doc: DOC(), modo: 'leer' }).error === 'session') && JSON.stringify(hojas) === antes && !correos.length, 'POST ' + q + ': nada, y la hoja no cambia' + m); }
   nuevo(exigir); ok(post({ action: 'listarDocs', session: 'buena.x' }).docs.length === 1 && post({ action: 'permisos', modo: 'leer', session: 'buena.x' }).permisos && post({ action: 'firmaGuardada', modo: 'leer', correo: 'jefa@prueba.test', session: 'buena.x' }).firma, 'POST con sesión: el panel recibe sus documentos, permisos y firma' + m);
+  ok(post({ action: 'listarDocs', token: '', session: 'buena.x' }).docs.length === 1 && post({ action: 'getDoc', id: ID, token: '' }).doc.id === ID && get({ action: 'getDoc', id: ID, token: '' }).doc.id === ID, 'el token de la página ya no hace falta: ni con sesión ni con el enlace' + m);
   ok(post({ action: 'listarDocs', robot: ROBOT }).docs.length === 1 && post({ action: 'listarDocs', robot: 'otra' }).error === 'session' && post({ action: 'ping' }).alive, 'POST: la llave del robot y ping, como siempre' + m);
 
   /* Quien firma, sin cuenta. */

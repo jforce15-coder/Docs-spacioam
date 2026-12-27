@@ -289,7 +289,7 @@ function DocsTable({ docs, onOpen, onDuplicar, lang, cargando }) {
                   <td>
                     <span className={"sa-badge " + est.cls}><i />{window.SpacioT.estado(lang, d.estado)}</span>
                     {d.correoFirma && (d.correoFirma.fallidos || []).length ? <span className="sa-td-meta sa-sin-correo">Correo no entregado</span> : null}
-                    {d.estado === "programado" && d.programado ? <span className="sa-td-meta">Sale {window.SpacioSync.GT.etiqueta(d.programado.sendAt)}</span> : null}
+                    {d.estado === "programado" && d.programado ? <span className="sa-td-meta">{d.programado.error ? "No se programó: usa Enviar ahora" : "Sale " + window.SpacioSync.GT.etiqueta(d.programado.sendAt)}</span> : null}
                   </td>
                   {onDuplicar && (
                     <td className="sa-td-act">
@@ -437,7 +437,7 @@ function DocDetail({ doc, onClose, onChange, onSign, onToast, onDuplicar, lang, 
               </div>
             ))}
             {!soloFirma && <div className="sa-row"><span className="sa-row-k">Por Spacio AM</span><span className="sa-row-v">{doc.contraparteNombre}<br />{doc.contraparteEmail}</span></div>}
-            <div className="sa-row"><span className="sa-row-k">{doc.estado === "programado" ? "Sale" : "Enviado"}</span><span className="sa-row-v">{doc.estado === "programado" ? window.SpacioSync.GT.etiqueta(doc.enviado) + " (Guatemala)" : F.fmtDateTime(doc.enviado)}</span></div>
+            <div className="sa-row"><span className="sa-row-k">{doc.estado === "programado" ? "Sale" : "Enviado"}</span><span className="sa-row-v">{doc.estado === "programado" ? (doc.programado && doc.programado.error ? "No se programó: usa Enviar ahora" : window.SpacioSync.GT.etiqueta(doc.enviado) + " (Guatemala)") : F.fmtDateTime(doc.enviado)}</span></div>
             {(doc.categoria === "Co-hosting" || String(doc.tipo || "").indexOf("cohosting") === 0) && (
               <div className="sa-row sa-row-prop">
                 <span className="sa-row-k">Propiedad</span>
@@ -559,6 +559,35 @@ function SyncPendiente() {
   );
 }
 
+/* Quién ve qué: a quien recibe una lista parcial se le dice, y al administrador principal, si hay permisos que solo
+   están en este navegador (los de antes, o uno que no se pudo guardar), se le ofrece guardarlos para todos. */
+function AvisoPermisos({ user, onToast }) {
+  const P = window.SpacioPerms;
+  const S = window.SpacioSync;
+  const [busy, setBusy] = useS(false);
+  if (!P.isOwner(user && user.email)) {
+    return S.esParcial && S.esParcial() ? (
+      <div className="sa-note" style={{ marginBottom: 18 }}>
+        <span>Ves una parte de la lista: los documentos que creaste, los que llevan tu correo y los de tu trabajo en Epi o Mi. Si necesitas ver los demás, pídele el permiso al administrador principal.</span>
+      </div>
+    ) : null;
+  }
+  const faltan = P.pendientes ? P.pendientes() : [];
+  if (!faltan.length) return null;
+  const guardar = async () => {
+    setBusy(true);
+    const mal = await P.guardarPendientes();
+    setBusy(false);
+    onToast(mal ? "No se guardaron " + mal + " permisos. Intenta de nuevo." : "Permisos guardados. Ya valen en cualquier dispositivo.");
+  };
+  return (
+    <div className="sa-note" style={{ marginBottom: 18, flexWrap: "wrap", alignItems: "center" }}>
+      <span style={{ flex: 1, minWidth: 220 }}>Hay permisos que solo están en este navegador, así que todavía no valen: {faltan.join(", ")}. Revísalos en Setup y guárdalos.</span>
+      <button className="sa-btn dark sm" disabled={busy} onClick={guardar}>{busy ? "Guardando…" : "Guardar para todos"}</button>
+    </div>
+  );
+}
+
 function DocsPanel({ onSign, onToast, onNuevo, onDuplicar, refreshKey, lang, user, perms, staff, cargando }) {
   const F = window.Docs;
   const T = (k) => window.SpacioT.t(lang, k);
@@ -581,11 +610,13 @@ function DocsPanel({ onSign, onToast, onNuevo, onDuplicar, refreshKey, lang, use
     });
   };
   const copia = F.esCopia && F.esCopia();
+  useE(() => { const f = () => setTick((t) => t + 1); window.addEventListener("sa-perms", f); return () => window.removeEventListener("sa-perms", f); }, []);
   const docs = useM(() => {
     const todos = F.all();
     if (staff) return todos;
     const mio = P.norm(user && user.email);
     return todos.filter((d) =>
+      P.norm(d.creadoPor) === mio ||
       P.norm(d.firmanteEmail) === mio ||
       (d.firmantes || []).some((f) => P.norm(f.email) === mio) ||
       P.norm(d.contraparteEmail) === mio);
@@ -626,6 +657,7 @@ function DocsPanel({ onSign, onToast, onNuevo, onDuplicar, refreshKey, lang, use
       </div>
 
       <SyncPendiente />
+      <AvisoPermisos user={user} onToast={onToast} />
 
       <div className="sa-filter-bar">
         <span className="sa-admin-badge">{T("filters")}</span>
@@ -993,7 +1025,7 @@ function AdminApp() {
        vez que alguien abra su enlace ya llega el documento liviano. */
     let aligerando = false;
     const aligerar = async () => {
-      if (aligerando || !window.docTieneFirmasPesadas) return;
+      if (aligerando || !window.docTieneFirmasPesadas || (S.esParcial && S.esParcial())) return;
       aligerando = true;
       const pesados = (window.Docs.all() || []).filter((d) => !d.demo && window.docTieneFirmasPesadas(d));
       for (const d of pesados) {
