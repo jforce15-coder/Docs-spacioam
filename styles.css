@@ -1130,3 +1130,14 @@ details[open] summary { color: var(--ink); }
   .panel-seg button, .sa-seg button, .sa-select-btn, .sec-btn, .sa-avatar { min-height: 44px; }
   .sa-avatar { min-width: 44px; }
 }
+
+/* ══ Ronda de Docs (31-dic-2026): en pantallas táctiles no hay cursor ══
+   El lápiz de cada cláusula (.blk-edit) solo aparece al pasar el cursor; en el teléfono quedaba invisible y de 8 px
+   (la hoja va escalada). Ahí se edita desde «Secciones del documento» (botones de 44 px), y los textos de ayuda
+   dicen eso en lugar de «pasa el cursor». */
+.solo-tactil { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .solo-pc { display: none; }
+  .solo-tactil { display: inline; }
+  .blk-edit { display: none !important; }
+}
