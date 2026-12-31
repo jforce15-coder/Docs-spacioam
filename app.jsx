@@ -288,7 +288,8 @@ function SectionsEditor({ edits }) {
         ))}
       </div>
       <div className="footnote" style={{ marginTop: 10 }}>
-        También puedes editar cualquier sección directamente en el documento: pasa el cursor y toca el lápiz.
+        <span className="solo-pc">También puedes editar cualquier sección directamente en el documento: pasa el cursor y toca el lápiz.</span>
+        <span className="solo-tactil">Toca una sección de esta lista para cambiar su texto.</span>
       </div>
     </details>
   );
@@ -1439,9 +1440,11 @@ function Generator({ onSent, base }) {
         <div className="footnote">
           La opción principal envía el contrato por correo para revisión y firma
           electrónica; el PDF y el .docx quedan disponibles para uso interno.
-          El contrato se previsualiza a la derecha (abajo en el teléfono). Puedes editar cualquier
-          texto directamente sobre el documento antes de generarlo. Las áreas
-          con tinte ámbar son editables. El PDF se descarga con la fecha del día.
+          El contrato se previsualiza a la derecha (abajo en el teléfono).{" "}
+          <span className="solo-pc">Puedes editar cualquier texto directamente sobre el documento antes de generarlo.
+          Las áreas con tinte ámbar son editables.</span>
+          <span className="solo-tactil">Para cambiar el texto de una cláusula, ábrela en «Secciones del documento».</span>{" "}
+          El PDF se descarga con la fecha del día.
         </div>
         )}
       </aside>
@@ -1505,7 +1508,11 @@ function DocViewer({ children }) {
       if (!outer.current || !inner.current) return;
       const parent = outer.current.parentElement;
       if (!parent) return;
-      const avail = parent.clientWidth - 96;
+      /* Ronda de Docs (31-dic-2026): en el teléfono se restaban 96 px fijos aunque el visor solo tiene 12 px de
+         cada lado, y el contrato salía al 34 % en un iPhone SE. Ahí se usa todo el ancho útil; en la computadora, igual. */
+      const cs = getComputedStyle(parent);
+      const util = parent.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+      const avail = window.matchMedia("(max-width: 860px)").matches ? util : parent.clientWidth - 96;
       if (avail <= 0) return;
       const s = Math.min(1, avail / 816);
       setScale(s);
